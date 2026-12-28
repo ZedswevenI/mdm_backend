@@ -1,0 +1,80 @@
+import express, { json, urlencoded } from 'express';
+import cors from 'cors';
+import dotenv from 'dotenv';
+import http from 'http';
+import cookieParser from 'cookie-parser';
+import { WebSocketServer } from 'ws';
+import connectDB from './src/config/connect.js';
+import errorHandler from './src/middlewares/errorHandler.js';
+import logger from './src/helpers/logger.js';
+import wsHandler from './src/helpers/wsHandler.js';
+import webRoutes from './src/routes/web/index.routes.js';
+import mobileRoutes from './src/routes/mobile/index.routes.js';
+import extRoutes from './src/routes/ext/index.routes.js';
+import { fileURLToPath } from 'url';
+import path from 'path';
+
+dotenv.config();
+
+const app = express();
+const server = http.createServer(app);
+const PORT = process.env.PORT || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const parsed = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const devDefaults = ['http://localhost:4200', 'http://127.0.0.1:4200'];
+const allowedOrigins = parsed.length ? parsed : process.env.NODE_ENV === 'production' ? [] : devDefaults;
+
+const corsOptionsDelegate = (req, callback) => {
+  const origin = req.header('Origin');
+  if (!origin) return callback(null, { origin: false });
+  const isAllowed = allowedOrigins.some((o) => o === origin);
+  if (isAllowed) {
+    return callback(null, {
+      origin,
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']
+    });
+  }
+  return callback(null, { origin: false });
+};
+app.use(cors(corsOptionsDelegate));
+app.use(cookieParser());
+app.use(json());
+app.use(urlencoded({ extended: true }));
+app.use((req, res, next) => {
+  if (req.method === 'OPTIONS') return cors(corsOptionsDelegate)(req, res, () => res.sendStatus(204));
+  next();
+});
+
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use('/api/web/', webRoutes);
+app.use('/api/mob/', mobileRoutes);
+app.use('/api/ext/', extRoutes);
+app.get('/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
+app.use(errorHandler);
+
+const wss = new WebSocketServer({
+  server,
+  verifyClient: ({ req }) => {
+    const { pathname } = new URL(req.url, `http://${req.headers.host}`);
+    return pathname.startsWith('/ws/') && pathname.length > 4;
+  }
+});
+
+wsHandler.setupWebSocket(wss);
+connectDB().then(() => {
+  server.listen(PORT, HOST, () => {
+    logger.info(`Suguna MDM Backend running on http://${HOST}:${PORT}`);
+    logger.info(`WebSocket endpoint : ws://${HOST}:${PORT}/ws/:deviceId`);
+    logger.info(`Web API            : http://${HOST}:${PORT}/api/web`);
+    logger.info(`Mobile API         : http://${HOST}:${PORT}/api/mob`);
+  });
+});
+
+export default app;
