@@ -30,6 +30,7 @@ const userSchema = new mongoose.Schema(
     isdeleted: { type: Boolean, default: false },
     createdBy: { type: String, default: null },
     updatedBy: { type: String, default: null },
+    passwordChangedAt: { type: Date, default: null },
     lastLoginAt: { type: Date, default: null }
   },
   { timestamps: true }

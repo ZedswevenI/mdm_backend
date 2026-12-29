@@ -12,6 +12,7 @@ const commandLogSchema = new mongoose.Schema(
       enum: ['SENT', 'SUCCESS', 'FAILURE', 'DEVICE_OFFLINE'],
       default: 'SENT'
     },
+    issuedBy: { type: String, default: null },
     resultMsg: { type: String, default: '', trim: true },
     sentAt: { type: Date, default: Date.now },
     resolvedAt: { type: Date, default: null },

@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import constants from '../helpers/constants.js';
+import { sessionIsCurrent } from '../helpers/session.js';
 import logger from '../helpers/logger.js';
 
 const validatetoken = async (req, res, next) => {
@@ -23,7 +24,7 @@ const validatetoken = async (req, res, next) => {
       isdeleted: false
     }).select('-password');
 
-    if (!user) {
+    if (!user || !sessionIsCurrent(decoded, user)) {
       return res.status(constants.HTTP.UNAUTHORIZED).json({
         success: false,
         message: constants.MESSAGES.UNAUTHORIZED

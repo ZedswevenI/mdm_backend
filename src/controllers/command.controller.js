@@ -4,6 +4,22 @@ import constants from '../helpers/constants.js';
 import logger from '../helpers/logger.js';
 import PendingCommand from '../models/PendingCommand.js';
 
+const refuse = (res, status, message) => {
+  res.status(status).json({ success: false, message });
+  return true;
+};
+
+// APKs are installed silently, so an address that can be altered on the way is refused
+const badInstall = (type, payload, res) => {
+  if (type !== 'INSTALL_APP') return false;
+  try {
+    if (new URL(payload.url).protocol === 'https:') return false;
+  } catch {
+    // not an address at all
+  }
+  return refuse(res, constants.HTTP.UNPROCESSABLE_ENTITY, 'INSTALL_APP needs an https address');
+};
+
 const sendCommand = async (req, res, next) => {
   try {
     const { deviceId, type, payload = {} } = req.body;
@@ -14,8 +30,10 @@ const sendCommand = async (req, res, next) => {
         validCommands: constants.VALID_COMMANDS
       });
     }
+    if (req.user.role === constants.ROLES.OPERATOR && !constants.OPERATOR_COMMANDS.includes(type)) return refuse(res, constants.HTTP.FORBIDDEN, constants.MESSAGES.FORBIDDEN);
+    if (badInstall(type, payload, res)) return;
     const command = { commandId: uuidv4(), type, payload };
-    const sent = await wsHandler.sendCommandToDevice(deviceId, command);
+    const sent = await wsHandler.sendCommandToDevice(deviceId, command, req.user.userId);
     if (!sent) {
       return res.status(constants.HTTP.SERVICE_UNAVAILABLE).json({
         success: false,
@@ -23,10 +41,11 @@ const sendCommand = async (req, res, next) => {
         commandId: command.commandId
       });
     }
-    logger.info(`[CMD] Sent ${type} to device ${deviceId}`);
+    logger.info(`[CMD] Sent ${type} to device ${deviceId} by ${req.user.userId}`);
 
     if (type === 'REQUEST_SCREENSHOT') {
-      const image = await wsHandler.waitForScreenshot(command.commandId);
+      const { image, error } = await wsHandler.waitForScreenshot(command.commandId, deviceId);
+      if (error) return refuse(res, constants.HTTP.SERVICE_UNAVAILABLE, error);
       if (!image) {
         return res.status(constants.HTTP.REQUEST_TIMEOUT).json({
           success: false,
@@ -49,32 +68,6 @@ const sendCommand = async (req, res, next) => {
   }
 };
 
-const broadcastCommandold = async (req, res, next) => {
-  try {
-    const { type, payload = {} } = req.body;
-    if (!constants.VALID_COMMANDS.includes(type)) {
-      return res.status(constants.HTTP.BAD_REQUEST).json({
-        success: false,
-        message: constants.MESSAGES.INVALID_COMMAND,
-        validCommands: constants.VALID_COMMANDS
-      });
-    }
-    const command = { commandId: uuidv4(), type, payload };
-    const sentTo = await wsHandler.broadcastCommandold(command);
-    logger.info(`[CMD] Broadcast ${type} to ${sentTo.length} device(s)`);
-    return res.status(constants.HTTP.OK).json({
-      success: true,
-      data: {
-        commandId: command.commandId,
-        sentTo,
-        count: sentTo.length
-      }
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-
 const broadcastCommand = async (req, res, next) => {
   try {
     const { type, payload = {}, expiryDays = 7 } = req.body;
@@ -85,10 +78,12 @@ const broadcastCommand = async (req, res, next) => {
         validCommands: constants.VALID_COMMANDS
       });
     }
+    if (constants.NEVER_BROADCAST.includes(type)) return refuse(res, constants.HTTP.FORBIDDEN, `${type} can only be sent to one tablet at a time`);
+    if (badInstall(type, payload, res)) return;
     const expiresAt = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000);
     const command = { commandId: uuidv4(), type, payload };
-    const { sent, offlineQueued } = await wsHandler.broadcastCommand(command, expiresAt);
-    logger.info(`[CMD] Broadcast ${type} — sent: ${sent.length}, offline queued: ${offlineQueued}`);
+    const { sent, offlineQueued } = await wsHandler.broadcastCommand(command, expiresAt, req.user.userId);
+    logger.info(`[CMD] Broadcast ${type} by ${req.user.userId} — sent: ${sent.length}, offline queued: ${offlineQueued}`);
     return res.status(constants.HTTP.OK).json({
       success: true,
       data: {
@@ -129,6 +124,5 @@ const getPendingStatus = async (req, res, next) => {
 export default {
   sendCommand,
   broadcastCommand,
-  broadcastCommandold,
   getPendingStatus
 };

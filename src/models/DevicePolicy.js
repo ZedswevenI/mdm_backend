@@ -23,6 +23,8 @@ const devicePolicySchema = new mongoose.Schema(
       enum: ['PENDING', 'PARTIAL', 'APPLIED', 'FAILED'],
       default: 'PENDING'
     },
+    // What the tablet answered to each command of the last delivery
+    results: { type: [new mongoose.Schema({ commandId: String, type: { type: String }, status: String, message: String }, { _id: false })], default: [] },
     isdeleted: { type: Boolean, default: false }
   },
   { timestamps: true }

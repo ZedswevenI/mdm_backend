@@ -1,11 +1,25 @@
 import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
 import constants from '../helpers/constants.js';
+import wsHandler from '../helpers/wsHandler.js';
 import logger from '../helpers/logger.js';
+
+// Only a super admin may create, change or deactivate a super admin
+const forbidden = (req, res, target, message = constants.MESSAGES.FORBIDDEN) => {
+  if (target !== constants.ROLES.SUPER_ADMIN || req.user.role === constants.ROLES.SUPER_ADMIN) return false;
+  res.status(constants.HTTP.FORBIDDEN).json({ success: false, message });
+  return true;
+};
+const ownAccount = (req, res, userId) => {
+  if (userId !== req.user.userId) return false;
+  res.status(constants.HTTP.BAD_REQUEST).json({ success: false, message: 'You cannot change your own role or access' });
+  return true;
+};
 
 const createUser = async (req, res, next) => {
   try {
     const { full_name, email, phone, password, role } = req.body;
+    if (forbidden(req, res, role)) return;
     const hashed = await bcrypt.hash(password, constants.BCRYPT_ROUNDS);
     const user = new User({
       full_name,
@@ -78,6 +92,8 @@ const updateUser = async (req, res, next) => {
         message: constants.MESSAGES.NOT_FOUND
       });
     }
+    if (forbidden(req, res, user.role)) return;
+    if (role && role !== user.role && ownAccount(req, res, userId)) return;
     if (full_name) user.full_name = full_name;
     if (email) user.email = email;
     if (phone) user.phone = phone;
@@ -111,9 +127,11 @@ const toggleUser = async (req, res, next) => {
         message: constants.MESSAGES.NOT_FOUND
       });
     }
+    if (forbidden(req, res, user.role) || ownAccount(req, res, userId)) return;
     user.isActive = isActive;
     user.updatedBy = req.user.userId;
     await user.save();
+    if (!isActive) wsHandler.disconnectUser(userId);
     logger.info(`[User] Toggled: ${user.email} → isActive=${isActive}`);
     return res.status(constants.HTTP.OK).json({
       success: true,

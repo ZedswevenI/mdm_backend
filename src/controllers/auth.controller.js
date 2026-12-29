@@ -2,6 +2,8 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import constants from '../helpers/constants.js';
+import { sessionIsCurrent } from '../helpers/session.js';
+import wsHandler from '../helpers/wsHandler.js';
 import logger from '../helpers/logger.js';
 
 const generateTokens = (user) => {
@@ -89,7 +91,7 @@ const refreshToken = async (req, res, next) => {
       isdeleted: false
     }).select('-password');
 
-    if (!user) {
+    if (!user || !sessionIsCurrent(decoded, user)) {
       return res.status(constants.HTTP.UNAUTHORIZED).json({
         success: false,
         message: constants.MESSAGES.UNAUTHORIZED
@@ -150,57 +152,16 @@ const changePassword = async (req, res, next) => {
       });
     }
     const hashed = await bcrypt.hash(newPassword, constants.BCRYPT_ROUNDS);
-    await User.findByIdAndUpdate(user._id, { password: hashed });
+    await User.findByIdAndUpdate(user._id, { password: hashed, passwordChangedAt: new Date() });
+    wsHandler.disconnectUser(user.userId);
+    // Every older session ends; this one continues with a new token
+    const { accessToken } = generateTokens(user);
+    res.clearCookie('refreshToken');
     logger.info(`[Auth] Password changed: ${user.email}`);
     return res.status(constants.HTTP.OK).json({
       success: true,
-      message: 'Password changed successfully'
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-
-// kept for backward compat — creates a super_admin or admin user
-const createAdmin = async (req, res, next) => {
-  try {
-    const { full_name, email, password, role } = req.body;
-    const hashed = await bcrypt.hash(password, constants.BCRYPT_ROUNDS);
-    const user = await User.create({
-      full_name,
-      email,
-      password: hashed,
-      role: role || constants.ROLES.ADMIN,
-      createdBy: req.user.userId
-    });
-    logger.info(`[Auth] Admin created: ${email} by ${req.user.email}`);
-    return res.status(constants.HTTP.CREATED).json({
-      success: true,
-      message: 'Admin created successfully',
-      data: {
-        userId: user.userId,
-        full_name: user.full_name,
-        email: user.email,
-        role: user.role
-      }
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-
-const listAdmins = async (req, res, next) => {
-  try {
-    const admins = await User.find({
-      role: { $in: ['super_admin', 'admin'] },
-      isdeleted: false
-    })
-      .select('-password')
-      .sort({ createdAt: -1 });
-
-    return res.status(constants.HTTP.OK).json({
-      success: true,
-      data: { total: admins.length, admins }
+      message: 'Password changed successfully',
+      data: { accessToken }
     });
   } catch (err) {
     next(err);
@@ -212,7 +173,5 @@ export default {
   refreshToken,
   logout,
   getProfile,
-  changePassword,
-  createAdmin,
-  listAdmins
+  changePassword
 };

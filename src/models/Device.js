@@ -28,6 +28,7 @@ const deviceSchema = new mongoose.Schema(
     lockedBy: { type: String, default: null },
     isVerified: { type: Boolean, default: false },
     verifiedAt: { type: Date, default: null },
+    releasedAt: { type: Date, default: null },
     isdeleted: { type: Boolean, default: false }
   },
   { timestamps: true }

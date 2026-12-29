@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'crypto';
 import constants from '../helpers/constants.js';
 import logger from '../helpers/logger.js';
 
@@ -14,8 +14,13 @@ if (!fs.existsSync(UPLOAD_DIR)) {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 }
 
-const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const MAX_SIZE_BYTES = 2 * 1024 * 1024; // 2MB
+/** Recognises an image by its content; the name and type sent by the browser prove nothing. */
+const imageType = (b) => {
+  if (b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'jpg';
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  return null;
+};
 
 // ── POST /api/web/wallpaper/upload ────────────────────────────────────────────
 const uploadWallpaper = async (req, res, next) => {
@@ -27,34 +32,26 @@ const uploadWallpaper = async (req, res, next) => {
       });
     }
 
-    // Validate mime type
-    if (!ALLOWED_MIME_TYPES.includes(req.file.mimetype)) {
-      fs.unlinkSync(req.file.path);
+    const type = imageType(req.file.buffer);
+    if (!type) {
       return res.status(constants.HTTP.BAD_REQUEST).json({
         success: false,
         message: 'Invalid file type — only JPEG, PNG, WebP allowed'
       });
     }
-
-    // Validate file size
-    if (req.file.size > MAX_SIZE_BYTES) {
-      fs.unlinkSync(req.file.path);
-      return res.status(constants.HTTP.BAD_REQUEST).json({
-        success: false,
-        message: 'File too large — maximum size is 2MB'
-      });
-    }
+    const filename = `wallpaper_${randomUUID()}.${type}`;
+    await fs.promises.writeFile(path.join(UPLOAD_DIR, filename), req.file.buffer);
 
     const serverUrl = process.env.SERVER_PUBLIC_URL || `http://${req.hostname}:${process.env.PORT || 3000}`;
-    const wallpaperUrl = `${serverUrl}/uploads/wallpapers/${req.file.filename}`;
+    const wallpaperUrl = `${serverUrl}/uploads/wallpapers/${filename}`;
 
-    logger.info(`[Wallpaper] Uploaded: ${req.file.filename} by ${req.user.userId}`);
+    logger.info(`[Wallpaper] Uploaded: ${filename} by ${req.user.userId}`);
 
     return res.status(constants.HTTP.CREATED).json({
       success: true,
       message: 'Wallpaper uploaded successfully',
       data: {
-        filename: req.file.filename,
+        filename,
         wallpaperUrl,
         size: req.file.size,
         mimetype: req.file.mimetype

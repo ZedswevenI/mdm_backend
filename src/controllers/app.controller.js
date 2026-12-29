@@ -1,6 +1,7 @@
 import WhitelistedApp from '../models/whitelistedapp.model.js';
 import constants from '../helpers/constants.js';
 import logger from '../helpers/logger.js';
+import escapeRegex from '../helpers/escapeRegex.js';
 
 // ── POST /api/web/apps/create ────────────────────────────────────────────────
 const createApp = async (req, res, next) => {
@@ -40,7 +41,7 @@ const listApps = async (req, res, next) => {
     const filter = { isdeleted: false };
 
     if (search) {
-      filter.$or = [{ appName: { $regex: search, $options: 'i' } }, { packageName: { $regex: search, $options: 'i' } }];
+      filter.$or = [{ appName: { $regex: escapeRegex(search), $options: 'i' } }, { packageName: { $regex: escapeRegex(search), $options: 'i' } }];
     }
 
     const apps = await WhitelistedApp.find(filter).sort({ appName: 1 });

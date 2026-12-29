@@ -5,6 +5,7 @@ import http from 'http';
 import cookieParser from 'cookie-parser';
 import { WebSocketServer } from 'ws';
 import connectDB from './src/config/connect.js';
+import checkConfig from './src/config/check.js';
 import errorHandler from './src/middlewares/errorHandler.js';
 import logger from './src/helpers/logger.js';
 import wsHandler from './src/helpers/wsHandler.js';
@@ -15,8 +16,16 @@ import { fileURLToPath } from 'url';
 import path from 'path';
 
 dotenv.config();
+checkConfig();
 
 const app = express();
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' });
+  next();
+});
+// Number of reverse proxies in front of the server, so req.ip is the real client
+if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY));
 const server = http.createServer(app);
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -61,6 +70,7 @@ app.use(errorHandler);
 
 const wss = new WebSocketServer({
   server,
+  maxPayload: 10 * 1024 * 1024, // screenshots are the largest message
   verifyClient: ({ req }) => {
     try {
       const { pathname } = new URL(req.url, `http://${req.headers.host}`);

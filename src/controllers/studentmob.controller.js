@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import Student from '../models/Student.js';
 import Device from '../models/Device.js';
 import PolicyGroup from '../models/PolicyGroup.js';
-import DevicePolicy from '../models/DevicePolicy.js';
+import { setDevicePolicy } from '../helpers/devicePolicy.js';
 import constants from '../helpers/constants.js';
 import logger from '../helpers/logger.js';
 import logActivity from '../helpers/activityLogger.js';
@@ -22,6 +22,13 @@ const validateDevice = async (deviceId, res) => {
     res.status(constants.HTTP.UNAUTHORIZED).json({
       success: false,
       message: 'Device not recognised — contact admin'
+    });
+    return null;
+  }
+  if (device.lockStatus === 'HARD_LOCK') {
+    res.status(constants.HTTP.FORBIDDEN).json({
+      success: false,
+      message: 'Device is locked — contact admin'
     });
     return null;
   }
@@ -129,6 +136,12 @@ const registerDevice = async (req, res, next) => {
         message: 'MDM access not enabled for this student — contact admin'
       });
     }
+    if (student.deviceId && student.deviceId !== deviceId) {
+      return res.status(constants.HTTP.BAD_REQUEST).json({
+        success: false,
+        message: 'Student is already mapped to a different device — contact admin'
+      });
+    }
     const existingAssignment = await Student.findOne({
       deviceId,
       enrollmentNumber: { $ne: enrollmentNumber },
@@ -146,17 +159,12 @@ const registerDevice = async (req, res, next) => {
     await student.save();
     const policy = await fetchPolicyForBatch(student.batchId);
     if (policy) {
-      await DevicePolicy.findOneAndUpdate(
-        { deviceId, policyGroupId: policy.policyId },
-        {
-          studentId: student.studentId,
-          commands: policy.commands,
-          lastAppliedAt: new Date(),
-          appliedBy: 'device-self-register',
-          applyStatus: 'APPLIED'
-        },
-        { upsert: true, new: true }
-      );
+      await setDevicePolicy(deviceId, policy.policyId, {
+        studentId: student.studentId,
+        commands: policy.commands,
+        appliedBy: 'device-self-register',
+        applyStatus: 'PENDING'
+      });
     }
     await logActivity(deviceId, 'STUDENT_MAPPED', { enrollmentNumber, policyName: policy?.name || null }, student.studentId, 'mobile');
     const allowedApps = policy ? extractAllowedApps(policy.commands) : [];
@@ -217,15 +225,7 @@ const fetchPolicy = async (req, res, next) => {
     }
     const policy = await fetchPolicyForBatch(student.batchId);
     if (policy) {
-      await DevicePolicy.findOneAndUpdate(
-        { deviceId, policyGroupId: policy.policyId },
-        {
-          commands: policy.commands,
-          lastAppliedAt: new Date(),
-          applyStatus: 'APPLIED'
-        },
-        { upsert: true, new: true }
-      );
+      await setDevicePolicy(deviceId, policy.policyId, { studentId: student.studentId, commands: policy.commands, applyStatus: 'PENDING' });
     }
     const allowedApps = policy ? extractAllowedApps(policy.commands) : [];
     const wallpaperUrl = policy ? extractWallpaper(policy.commands) : null;

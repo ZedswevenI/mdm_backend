@@ -19,6 +19,7 @@ const studentSchema = new mongoose.Schema(
     tabAccessEnabled: { type: Boolean, default: true },
     deviceId: { type: String, ref: 'device', default: null },
     deviceAssignedAt: { type: Date, default: null },
+    missingFromIms: { type: Boolean, default: false },
     lastSyncedAt: { type: Date, default: null },
     syncSource: { type: String, default: 'manual', trim: true },
     isdeleted: { type: Boolean, default: false },

@@ -4,15 +4,18 @@ import Batch from '../models/Batch.js';
 import Device from '../models/Device.js';
 import constants from '../helpers/constants.js';
 import logger from '../helpers/logger.js';
+import escapeRegex from '../helpers/escapeRegex.js';
 import wsHandler from '../helpers/wsHandler.js';
 import PolicyGroup from '../models/PolicyGroup.js';
 import DevicePolicy from '../models/DevicePolicy.js';
 import logActivity from '../helpers/activityLogger.js';
+import { setDevicePolicy } from '../helpers/devicePolicy.js';
+import { ACCESS_LOCK, hardLock, unlock } from '../helpers/deviceLock.js';
 import { fetchAllEnrollmentNumbers, fetchProfilesBatch } from '../helpers/imsClient.js';
 
 const syncStudents = async (req, res, next) => {
   try {
-    const { batchId } = req.body;
+    const { batchId, confirmLargeChange = false } = req.body;
     const now = new Date();
     let imsEnrollmentNos;
     try {
@@ -24,6 +27,18 @@ const syncStudents = async (req, res, next) => {
       });
     }
     logger.info(`[Student] IMS returned ${imsEnrollmentNos.length} enrollment numbers`);
+    // A fault in the student system must not switch every student off
+    const active = await Student.countDocuments({ isActive: true, isdeleted: false });
+    const leaving = await Student.countDocuments({ enrollmentNumber: { $nin: imsEnrollmentNos }, isActive: true, isdeleted: false });
+    const isEmpty = imsEnrollmentNos.length === 0;
+    if (isEmpty || (leaving > Math.max(20, active * 0.05) && !confirmLargeChange)) {
+      return res.status(constants.HTTP.CONFLICT).json({
+        success: false,
+        code: isEmpty ? 'EMPTY_LIST' : 'LARGE_CHANGE',
+        message: isEmpty ? 'The student system returned no students. Nothing was changed.' : `This would deactivate ${leaving} of ${active} active students. Nothing was changed.`
+      });
+    }
+    await Student.updateMany({ enrollmentNumber: { $in: imsEnrollmentNos }, missingFromIms: true, isdeleted: false }, { isActive: true, missingFromIms: false, lastSyncedAt: now });
     const existingStudents = await Student.find({
       enrollmentNumber: { $in: imsEnrollmentNos },
       isdeleted: false
@@ -91,6 +106,7 @@ const syncStudents = async (req, res, next) => {
       },
       {
         isActive: false,
+        missingFromIms: true,
         lastSyncedAt: now,
         syncSource: 'ims'
       }
@@ -116,12 +132,13 @@ const syncStudents = async (req, res, next) => {
 
 const listStudents = async (req, res, next) => {
   try {
-    const { batchId, isActive, search, page = 1, limit = 50 } = req.body;
+    const { batchId, deviceId, isActive, search, page = 1, limit = 50 } = req.body;
     const filter = { isdeleted: false };
     if (batchId) filter.batchId = batchId;
+    if (deviceId) filter.deviceId = deviceId;
     if (isActive !== undefined) filter.isActive = isActive;
     if (search) {
-      filter.$or = [{ name: { $regex: search, $options: 'i' } }, { enrollmentNumber: { $regex: search, $options: 'i' } }, { email: { $regex: search, $options: 'i' } }];
+      filter.$or = [{ name: { $regex: escapeRegex(search), $options: 'i' } }, { enrollmentNumber: { $regex: escapeRegex(search), $options: 'i' } }, { email: { $regex: escapeRegex(search), $options: 'i' } }];
     }
     const skip = (Number(page) - 1) * Number(limit);
     const total = await Student.countDocuments(filter);
@@ -195,6 +212,7 @@ const assignDevice = async (req, res, next) => {
     student.deviceAssignedAt = new Date();
     student.updatedBy = req.user.userId;
     await student.save();
+    await Device.updateOne({ deviceId }, { releasedAt: null });
     const policy = await PolicyGroup.findOne({
       isActive: true,
       isdeleted: false,
@@ -204,35 +222,13 @@ const assignDevice = async (req, res, next) => {
     let appliedPolicyName = null;
     let configSent = false;
     if (policy) {
-      await DevicePolicy.findOneAndUpdate(
-        { deviceId, policyGroupId: policy.policyId },
-        {
-          studentId: student.studentId,
-          commands: policy.commands,
-          lastAppliedAt: new Date(),
-          appliedBy: req.user.userId,
-          applyStatus: 'PENDING'
-        },
-        { upsert: true, new: true }
-      );
-      let anySent = false;
-      for (const cmd of policy.commands) {
-        const command = {
-          commandId: uuidv4(),
-          type: cmd.type,
-          payload: cmd.payload || {}
-        };
-        const sent = await wsHandler.sendCommandToDevice(deviceId, command);
-        if (sent) anySent = true;
-      }
-      await DevicePolicy.findOneAndUpdate(
-        { deviceId, policyGroupId: policy.policyId },
-        {
-          applyStatus: anySent ? 'APPLIED' : 'PENDING',
-          lastAppliedAt: new Date()
-        }
-      );
-      policyPushed = anySent;
+      const saved = await setDevicePolicy(deviceId, policy.policyId, {
+        studentId: student.studentId,
+        commands: policy.commands,
+        appliedBy: req.user.userId,
+        applyStatus: 'PENDING'
+      });
+      policyPushed = await wsHandler.pushPolicyToDevice(deviceId, saved);
       appliedPolicyName = policy.name;
     }
     const configCommand = {
@@ -246,7 +242,7 @@ const assignDevice = async (req, res, next) => {
         }
       }
     };
-    configSent = await wsHandler.sendCommandToDevice(deviceId, configCommand);
+    configSent = await wsHandler.sendOrQueue(deviceId, configCommand);
     logger.info(`[Student] Device ${deviceId} assigned to student ${studentId} — ` + `policy: ${appliedPolicyName || 'none'} — ` + `commands ${policyPushed ? 'pushed' : 'pending (device offline)'} — ` + `config ${configSent ? 'sent' : 'queued'}`);
     await logActivity(deviceId, 'STUDENT_MAPPED', { studentId, policyName: appliedPolicyName }, studentId, 'system');
     return res.status(constants.HTTP.OK).json({
@@ -287,14 +283,9 @@ const toggleTabAccess = async (req, res, next) => {
     student.updatedBy = req.user.userId;
     await student.save();
     await logActivity(student.deviceId || 'no-device', tabAccessEnabled ? 'TAB_ACCESS_ENABLED' : 'TAB_ACCESS_DISABLED', { studentId }, studentId, 'system');
-    if (!tabAccessEnabled && student.deviceId) {
-      const command = {
-        commandId: uuidv4(),
-        type: 'LOCK_SCREEN',
-        payload: {}
-      };
-      await wsHandler.sendCommandToDevice(student.deviceId, command);
-    }
+    const device = student.deviceId ? await Device.findOne({ deviceId: student.deviceId, isdeleted: false }) : null;
+    if (device && !tabAccessEnabled && device.lockStatus !== 'HARD_LOCK') await hardLock(device, ACCESS_LOCK, 'Tablet access disabled');
+    if (device && tabAccessEnabled && device.lockStatus === 'HARD_LOCK') await unlock(device);
     logger.info(`[Student] Tab access ${tabAccessEnabled ? 'enabled' : 'disabled'} for ${studentId}`);
     return res.status(constants.HTTP.OK).json({
       success: true,
@@ -302,7 +293,7 @@ const toggleTabAccess = async (req, res, next) => {
       data: {
         studentId,
         tabAccessEnabled,
-        lockSent: !tabAccessEnabled && !!student.deviceId
+        lockSent: !tabAccessEnabled && !!device
       }
     });
   } catch (err) {
@@ -327,17 +318,21 @@ const unassignDevice = async (req, res, next) => {
       });
     }
     const previousDeviceId = student.deviceId;
+    // The tablet stays managed. Only the student's details are replaced, in the launcher and in its apps.
     const command = {
       commandId: uuidv4(),
-      type: 'REMOVE_MDM',
-      payload: {}
+      type: 'SET_APP_CONFIG',
+      payload: { config: { student_name: 'Not assigned', enrollment_number: '-', student_id: '-' } }
     };
-    const notified = await wsHandler.sendCommandToDevice(previousDeviceId, command);
+    const notified = await wsHandler.sendOrQueue(previousDeviceId, command);
     await DevicePolicy.updateMany({ deviceId: previousDeviceId, isdeleted: false }, { isdeleted: true });
     student.deviceId = null;
     student.deviceAssignedAt = null;
     student.updatedBy = req.user.userId;
     await student.save();
+    // That lock was about this student, not about the tablet
+    const device = await Device.findOne({ deviceId: previousDeviceId, lockedBy: ACCESS_LOCK, isdeleted: false });
+    if (device) await unlock(device);
     await logActivity(previousDeviceId, 'STUDENT_UNMAPPED', { studentId, reason: 'admin-unassign' }, studentId, 'system');
     logger.info(`[Student] Device ${previousDeviceId} unassigned from student ${studentId}`);
     return res.status(constants.HTTP.OK).json({

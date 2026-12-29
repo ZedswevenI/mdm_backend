@@ -115,7 +115,7 @@ const systemAnalytics = async (req, res, next) => {
 
     // Locked devices
     const lockedDevices = await Device.countDocuments({
-      lockStatus: { $in: ['SOFT_LOCKED', 'HARD_LOCKED'] },
+      lockStatus: { $in: ['SOFT_LOCK', 'HARD_LOCK'] },
       isdeleted: false
     });
 

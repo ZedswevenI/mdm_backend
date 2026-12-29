@@ -46,7 +46,6 @@ const constants = {
   // ],
   POLICY_COMMANDS: [
     'ENABLE_WIFI',
-    'DISABLE_WIFI',
     'CONNECT_WIFI',
     'ENABLE_MOBILE_DATA',
     'DISABLE_MOBILE_DATA',
@@ -61,8 +60,6 @@ const constants = {
     'CLEAR_APP_ALLOWLIST',
     'ENABLE_APP',
     'DISABLE_APP',
-    'HIDE_ALL_APPS',
-    'SHOW_ALL_APPS',
     'SET_APP_CONFIG',
     'CLEAR_APP_DATA',
     'DISABLE_VOLUME_BUTTONS',
@@ -82,6 +79,23 @@ const constants = {
     'INSTALL_APP'
   ],
   DEVICE_ONLY_COMMANDS: ['REMOVE_MDM', 'FACTORY_RESET', 'REBOOT', 'GET_DEVICE_INFO', 'REQUEST_SCREENSHOT', 'GET_LOCATION'],
+  // Everything else needs an administrator
+  OPERATOR_COMMANDS: ['LOCK_SCREEN', 'REBOOT', 'GET_DEVICE_INFO'],
+  // These erase or free a tablet, so they are only possible one tablet at a time
+  NEVER_BROADCAST: ['REMOVE_MDM', 'FACTORY_RESET', 'DISABLE_MDM_LAUNCHER', 'CLEAR_APP_DATA'],
+  // Keeps the kiosk on, empties the app list, then limits the tablet to that empty list
+  HARD_LOCK_COMMANDS: ['ENABLE_MDM_LAUNCHER', 'SET_APP_ALLOWLIST', 'DISABLE_RECENT_APPS', 'DISABLE_STATUS_BAR', 'LOCK_SCREEN'].map((type) => ({
+    type,
+    payload: type === 'SET_APP_ALLOWLIST' ? { apps: [] } : {}
+  })),
+  // Found in older policies. DISABLE_WIFI can cut a tablet off for good; the tablet ignores the others
+  NOT_SENT: ['DISABLE_WIFI', 'HIDE_ALL_APPS', 'SHOW_ALL_APPS', 'SET_LAUNCHER_APPS'],
+  // Android does not let an MDM app change this, so failing does not count against a policy
+  MAY_FAIL: ['ENABLE_MOBILE_DATA', 'DISABLE_MOBILE_DATA'],
+  // Would surprise people if delivered days later, so offline tablets miss them
+  NOT_QUEUED: ['LOCK_SCREEN', 'REBOOT', 'GET_LOCATION', 'GET_DEVICE_INFO', 'REQUEST_SCREENSHOT'],
+  // Queued commands that cannot undo a hard lock
+  SAFE_WHILE_LOCKED: ['SET_APP_CONFIG', 'INSTALL_APP', 'LOCK_SCREEN', 'REBOOT', 'GET_DEVICE_INFO', 'GET_LOCATION', 'FACTORY_RESET'],
   get VALID_COMMANDS() {
     return [...this.POLICY_COMMANDS, ...this.DEVICE_ONLY_COMMANDS];
   },
@@ -98,6 +112,7 @@ const constants = {
     UNAUTHORIZED: 401,
     FORBIDDEN: 403,
     NOT_FOUND: 404,
+    CONFLICT: 409,
     UNPROCESSABLE_ENTITY: 422,
     INTERNAL_SERVER_ERROR: 500,
     SERVICE_UNAVAILABLE: 503,

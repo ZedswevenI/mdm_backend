@@ -3,6 +3,7 @@ export const deleteDeviceSchema = {
   required: ['deviceId'],
   additionalProperties: false,
   properties: {
-    deviceId: { type: 'string', minLength: 1 }
+    deviceId: { type: 'string', minLength: 1 },
+    force: { type: 'boolean' }
   }
 };

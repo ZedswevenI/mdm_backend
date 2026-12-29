@@ -92,18 +92,19 @@ const viewDevicePolicy = async (req, res, next) => {
 
 const activityLog = async (req, res, next) => {
   try {
-    const { deviceId, activityType, from, to, page = 1, limit = 50 } = req.body;
+    const { deviceId, activityType, source, from, to, page = 1, limit = 50 } = req.body;
 
-    const device = await Device.findOne({ deviceId, isdeleted: false });
-    if (!device) {
+    if (deviceId && !(await Device.exists({ deviceId, isdeleted: false }))) {
       return res.status(constants.HTTP.NOT_FOUND).json({
         success: false,
         message: 'Device not found'
       });
     }
 
-    const filter = { deviceId };
+    // Without a deviceId, activity of all devices is listed
+    const filter = deviceId ? { deviceId } : {};
     if (activityType) filter.activityType = activityType;
+    if (source) filter.source = source;
     if (from || to) {
       filter.createdAt = {};
       if (from) filter.createdAt.$gte = new Date(from);
@@ -158,12 +159,20 @@ const activitySummary = async (req, res, next) => {
  */
 const deleteDevice = async (req, res, next) => {
   try {
-    const { deviceId } = req.body;
+    const { deviceId, force = false } = req.body;
     const device = await Device.findOne({ deviceId, isdeleted: false });
     if (!device) {
       return res.status(constants.HTTP.NOT_FOUND).json({
         success: false,
         message: 'Device not found'
+      });
+    }
+    // Once deleted, a tablet that is still managed stays restricted and can no longer be reached
+    if (!device.releasedAt && !force) {
+      return res.status(constants.HTTP.CONFLICT).json({
+        success: false,
+        code: 'NOT_RELEASED',
+        message: 'This tablet is still managed. Use Remove MDM or Factory Reset first.'
       });
     }
 

@@ -7,6 +7,9 @@ import { v4 as uuidv4 } from 'uuid';
 import DevicePolicy from '../models/DevicePolicy.js';
 import logActivity from './activityLogger.js';
 import PendingCommand from '../models/PendingCommand.js';
+import User from '../models/User.js';
+import policyCommands from './policyCommands.js';
+import { sessionIsCurrent } from './session.js';
 
 const deviceConnections = new Map();
 const screenshotCallbacks = new Map();
@@ -20,13 +23,25 @@ const MIN_RECONNECT_INTERVAL_MS = 3000;
 
 const broadcastToAdmins = (payload) => {
   const data = JSON.stringify(payload);
-  adminConnections.forEach((ws) => {
+  adminConnections.forEach(({ ws }) => {
     if (ws.readyState === 1) ws.send(data);
   });
 };
 
+const PING_MS = 30000;
+
 const setupWebSocket = (wss) => {
-  wss.on('connection', (ws, req) => {
+  // Ends connections that stopped answering, so dead tablets do not look online
+  const heartbeat = setInterval(() => {
+    wss.clients.forEach((ws) => {
+      if (ws.isAlive === false) return ws.terminate();
+      ws.isAlive = false;
+      ws.ping();
+    });
+  }, PING_MS);
+  wss.on('close', () => clearInterval(heartbeat));
+  wss.on('connection', async (ws, req) => {
+    ws.on('pong', () => (ws.isAlive = true));
     try {
       const { pathname } = new URL(req.url, `http://${req.headers.host}`);
       const path = pathname.split('/ws/')[1];
@@ -48,8 +63,14 @@ const setupWebSocket = (wss) => {
           ws.close(1008, 'Invalid token');
           return;
         }
+        const user = await User.findOne({ userId: decoded.userId, isActive: true, isdeleted: false });
+        if (!user || !sessionIsCurrent(decoded, user)) {
+          ws.close(1008, 'Invalid token');
+          return;
+        }
+        if (ws.readyState !== 1) return;
         const sessionId = `admin_${decoded.userId}_${Date.now()}`;
-        adminConnections.set(sessionId, ws);
+        adminConnections.set(sessionId, { ws, userId: decoded.userId });
         logger.info(`[WS] Admin monitor connected: ${decoded.userId} (${sessionId})`);
         const onlineDeviceIds = Array.from(deviceConnections.keys());
         ws.send(
@@ -120,6 +141,9 @@ const setupWebSocket = (wss) => {
         });
       });
       ws.on('close', () => {
+        // A newer connection may have replaced this one; it must stay registered
+        const replaced = deviceConnections.has(deviceId) && deviceConnections.get(deviceId) !== ws;
+        if (replaced) return;
         deviceConnections.delete(deviceId);
         if (!announced) return;
         logger.info(`[WS] Device disconnected: ${deviceId}`);
@@ -179,29 +203,15 @@ const handleDeviceMessage = async (deviceId, message) => {
     } catch (err) {
       logger.error(`[WS] Failed to register device: ${err.message}`);
     }
+    const locked = await isHardLocked(deviceId);
+    if (locked) {
+      // Repeated on every connection, so a lock made while the tablet was offline still takes effect
+      await sendHardLock(deviceId);
+    }
     try {
-      const pending = await DevicePolicy.findOne({
-        deviceId,
-        applyStatus: 'PENDING',
-        isdeleted: false
-      });
-      if (pending) {
-        for (const cmd of pending.commands) {
-          const command = { commandId: uuidv4(), type: cmd.type, payload: cmd.payload || {} };
-          const ws = deviceConnections.get(deviceId);
-          if (ws && ws.readyState === 1) {
-            ws.send(JSON.stringify(command));
-            await CommandLog.create({
-              commandId: command.commandId,
-              deviceId,
-              type: command.type,
-              payload: command.payload,
-              status: 'SENT'
-            });
-          }
-        }
-        await DevicePolicy.findOneAndUpdate({ _id: pending._id }, { applyStatus: 'APPLIED', lastAppliedAt: new Date() });
-        logger.info(`[WS] Auto-pushed pending policy to reconnected device: ${deviceId}`);
+      const pending = locked ? null : await DevicePolicy.findOne({ deviceId, applyStatus: 'PENDING', isdeleted: false }).sort({ lastAppliedAt: -1 });
+      if (pending && (await pushPolicyToDevice(deviceId, pending))) {
+        logger.info(`[WS] Sent pending policy to reconnected device: ${deviceId}`);
       }
     } catch (err) {
       logger.error(`[WS] Auto-push on reconnect failed: ${err.message}`);
@@ -211,8 +221,9 @@ const handleDeviceMessage = async (deviceId, message) => {
       await PendingCommand.updateMany({ deviceId, status: 'PENDING', expiresAt: { $lte: now } }, { status: 'EXPIRED' });
       const pendingCmds = await PendingCommand.find({
         deviceId,
-        status: 'PENDING'
-      });
+        status: 'PENDING',
+        ...(locked ? { type: { $in: constants.SAFE_WHILE_LOCKED } } : {})
+      }).sort({ createdAt: 1 });
 
       if (pendingCmds.length > 0) {
         const ws = deviceConnections.get(deviceId);
@@ -245,12 +256,23 @@ const handleDeviceMessage = async (deviceId, message) => {
   }
 
   if (event === 'COMMAND_RESULT') {
-    const { commandId, status, message: resultMsg } = message;
+    const { commandId } = message;
+    const resultMsg = String(message.message ?? '').slice(0, 1000);
+    const status = message.status === constants.COMMAND_STATUS.SUCCESS ? constants.COMMAND_STATUS.SUCCESS : constants.COMMAND_STATUS.FAILURE;
+    if (typeof commandId !== 'string') return;
     logger.info(`[WS] Result from ${deviceId} — cmd:${commandId} status:${status} — ${resultMsg}`);
     try {
-      await CommandLog.findOneAndUpdate({ commandId }, { status, resultMsg, resolvedAt: new Date() }, { returnDocument: 'after' });
+      const log = await CommandLog.findOneAndUpdate({ commandId, deviceId }, { status, resultMsg, resolvedAt: new Date() }, { returnDocument: 'after' });
       logActivity(deviceId, 'COMMAND_RESULT', { commandId, status, resultMsg }, null, 'websocket');
-      await Device.findOneAndUpdate({ deviceId }, { lastSeen: new Date() }, { returnDocument: 'after' });
+      const released = status === 'SUCCESS' && ['REMOVE_MDM', 'FACTORY_RESET'].includes(log?.type);
+      await Device.updateOne({ deviceId }, { lastSeen: new Date(), ...(released ? { releasedAt: new Date() } : {}) });
+      await recordPolicyResult(deviceId, commandId, status, resultMsg);
+      const cb = screenshotCallbacks.get(commandId);
+      if (cb && cb.deviceId === deviceId && status === 'FAILURE') {
+        clearTimeout(cb.timer);
+        screenshotCallbacks.delete(commandId);
+        cb.resolve({ error: resultMsg || 'Screenshot failed' });
+      }
     } catch (err) {
       logger.error(`[WS] Failed to update command log: ${err.message}`);
     }
@@ -258,15 +280,16 @@ const handleDeviceMessage = async (deviceId, message) => {
   }
   if (event === 'SCREENSHOT_RESULT') {
     const { commandId, image } = message;
+    if (typeof commandId !== 'string') return;
     console.log(`[WS] Screenshot result from ${deviceId} — cmd:${commandId} (${(image?.length / 1024).toFixed(0)} KB)`);
     const cb = screenshotCallbacks.get(commandId);
-    if (cb) {
+    if (cb && cb.deviceId === deviceId) {
       clearTimeout(cb.timer);
-      cb.resolve(image);
+      cb.resolve({ image });
       screenshotCallbacks.delete(commandId);
     }
     try {
-      await CommandLog.findOneAndUpdate({ commandId }, { status: 'SUCCESS', resultMsg: 'Screenshot captured', resolvedAt: new Date() }, { returnDocument: 'after' });
+      await CommandLog.findOneAndUpdate({ commandId, deviceId }, { status: 'SUCCESS', resultMsg: 'Screenshot captured', resolvedAt: new Date() }, { returnDocument: 'after' });
       logActivity(deviceId, 'SCREENSHOT_CAPTURED', { commandId }, null, 'websocket');
     } catch (err) {
       console.error('[WS] Failed to update command log:', err.message);
@@ -295,6 +318,7 @@ const handleDeviceMessage = async (deviceId, message) => {
   }
   if (event === 'LOCATION_RESULT') {
     const { commandId, latitude, longitude, accuracy, provider } = message;
+    if (typeof commandId !== 'string') return;
     logger.info(`[WS] Location from ${deviceId} — ${latitude}, ${longitude} (±${accuracy}m via ${provider})`);
     try {
       await Device.findOneAndUpdate(
@@ -305,7 +329,7 @@ const handleDeviceMessage = async (deviceId, message) => {
         },
         { returnDocument: 'after' }
       );
-      await CommandLog.findOneAndUpdate({ commandId }, { status: 'SUCCESS', resultMsg: `${latitude}, ${longitude} (±${Math.round(accuracy)}m)`, resolvedAt: new Date() }, { returnDocument: 'after' });
+      await CommandLog.findOneAndUpdate({ commandId, deviceId }, { status: 'SUCCESS', resultMsg: `${latitude}, ${longitude} (±${Math.round(accuracy)}m)`, resolvedAt: new Date() }, { returnDocument: 'after' });
       logActivity(deviceId, 'LOCATION_UPDATED', { commandId, latitude, longitude, accuracy, provider }, null, 'websocket');
       broadcastToAdmins({ event: 'LOCATION_UPDATED', deviceId, latitude, longitude, accuracy, provider });
     } catch (err) {
@@ -328,11 +352,45 @@ const handleDeviceMessage = async (deviceId, message) => {
   logger.warn(`[WS] Unknown event from ${deviceId}: ${event}`);
 };
 
-const sendCommandToDevice = async (deviceId, command) => {
+const isHardLocked = async (deviceId) => !!(await Device.exists({ deviceId, lockStatus: 'HARD_LOCK' }));
+
+/** Sends the commands that make a tablet unusable while keeping it managed. */
+const sendHardLock = async (deviceId) => {
+  let sent = false;
+  for (const { type, payload } of constants.HARD_LOCK_COMMANDS) {
+    if (await sendCommandToDevice(deviceId, { commandId: uuidv4(), type, payload })) sent = true;
+  }
+  return sent;
+};
+
+/** A policy counts as applied only when the tablet has confirmed its commands. */
+const recordPolicyResult = async (deviceId, commandId, status, message) => {
+  const doc = await DevicePolicy.findOneAndUpdate(
+    { deviceId, isdeleted: false, 'results.commandId': commandId },
+    { $set: { 'results.$.status': status, 'results.$.message': message } },
+    { returnDocument: 'after' }
+  );
+  if (!doc || doc.results.some((r) => r.status === 'SENT')) return;
+  const counted = doc.results.filter((r) => !constants.MAY_FAIL.includes(r.type));
+  const failed = counted.filter((r) => r.status === 'FAILURE').length;
+  const applyStatus = failed === 0 ? 'APPLIED' : failed === counted.length ? 'FAILED' : 'PARTIAL';
+  // Only if no newer delivery has started meanwhile
+  await DevicePolicy.updateOne({ _id: doc._id, 'results.commandId': commandId }, { applyStatus });
+};
+
+/** Sends a command now, or keeps it for the next connection. A newer one of the same type replaces it. */
+const sendOrQueue = async (deviceId, command, days = 30) => {
+  await PendingCommand.updateMany({ deviceId, type: command.type, source: 'direct', status: 'PENDING' }, { status: 'EXPIRED' });
+  if (await sendCommandToDevice(deviceId, command)) return true;
+  await PendingCommand.create({ ...command, deviceId, source: 'direct', expiresAt: new Date(Date.now() + days * 86400000) });
+  return false;
+};
+
+const sendCommandToDevice = async (deviceId, command, issuedBy = null) => {
   const ws = deviceConnections.get(deviceId);
   const isOnline = ws && ws.readyState === 1;
   if (!isOnline) {
-    logger.warn(`[WS][DEBUG] "${deviceId}" (len ${deviceId.length}) offline — connected: ${JSON.stringify(getConnectedDevices())}`);
+    logger.warn(`[WS][DEBUG] "${deviceId}" (len ${deviceId.length}) offline`);
   }
   try {
     await CommandLog.create({
@@ -340,6 +398,7 @@ const sendCommandToDevice = async (deviceId, command) => {
       deviceId,
       type: command.type,
       payload: command.payload,
+      issuedBy,
       status: isOnline ? constants.COMMAND_STATUS.SENT : constants.COMMAND_STATUS.DEVICE_OFFLINE
     });
   } catch (err) {
@@ -355,25 +414,8 @@ const sendCommandToDevice = async (deviceId, command) => {
   return true;
 };
 
-const broadcastCommandold = async (command) => {
-  const sent = [];
-  for (const [deviceId, ws] of deviceConnections.entries()) {
-    if (ws.readyState === 1) {
-      ws.send(JSON.stringify(command));
-      sent.push(deviceId);
-      CommandLog.create({
-        commandId: `${command.commandId}_${deviceId}`,
-        deviceId,
-        type: command.type,
-        payload: command.payload,
-        status: constants.COMMAND_STATUS.SENT
-      }).catch(() => {});
-    }
-  }
-  return sent;
-};
-
-const broadcastCommand = async (command, expiresAt) => {
+const broadcastCommand = async (command, expiresAt, issuedBy = null) => {
+  const queue = !constants.NOT_QUEUED.includes(command.type);
   const allDevices = await Device.find({ isdeleted: false }).select('deviceId').lean();
   const commandLogs = [];
   const pendingDocs = [];
@@ -394,6 +436,7 @@ const broadcastCommand = async (command, expiresAt) => {
         deviceId,
         type: command.type,
         payload: command.payload,
+        issuedBy,
         status: constants.COMMAND_STATUS.SENT
       });
     } else {
@@ -402,9 +445,10 @@ const broadcastCommand = async (command, expiresAt) => {
         deviceId,
         type: command.type,
         payload: command.payload,
+        issuedBy,
         status: constants.COMMAND_STATUS.DEVICE_OFFLINE
       });
-      pendingDocs.push({
+      if (queue) pendingDocs.push({
         commandId: perDeviceCommandId,
         deviceId,
         type: command.type,
@@ -440,63 +484,49 @@ const disconnectDevice = (deviceId, reason = 'Disconnected by admin') => {
   return true;
 };
 
-const waitForScreenshot = (commandId, timeoutMs = 30000) => {
+const waitForScreenshot = (commandId, deviceId, timeoutMs = 30000) => {
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       screenshotCallbacks.delete(commandId);
-      resolve(null);
+      resolve({});
     }, timeoutMs);
-    screenshotCallbacks.set(commandId, { resolve, timer });
+    screenshotCallbacks.set(commandId, { deviceId, resolve, timer });
   });
 };
 
-const pushPolicyToDevice = async (deviceId, commands) => {
-  const ws = deviceConnections.get(deviceId);
-  const isOnline = ws && ws.readyState === 1;
-  const batchPayload = {
-    type: 'POLICY_PUSH',
-    payload: {
-      commands: commands.map((cmd) => ({
-        commandId: uuidv4(),
-        type: cmd.type,
-        payload: cmd.payload || {}
-      }))
-    }
-  };
-  const commandLogDocs = batchPayload.payload.commands.map((cmd) => ({
-    commandId: cmd.commandId,
-    deviceId,
-    type: cmd.type,
-    payload: cmd.payload,
-    status: isOnline ? constants.COMMAND_STATUS.SENT : constants.COMMAND_STATUS.DEVICE_OFFLINE
-  }));
-  if (commandLogDocs.length > 0) {
-    try {
-      await CommandLog.insertMany(commandLogDocs, { ordered: false });
-    } catch (err) {
-      logger.error(`[WS] CommandLog.insertMany failed for ${deviceId}: ${err.message}`);
-    }
+/** Sends a saved DevicePolicy one command at a time, so the tablet answers each of them. */
+const pushPolicyToDevice = async (deviceId, policy) => {
+  const online = () => deviceConnections.get(deviceId)?.readyState === 1;
+  // A policy would give a locked tablet its apps back; it is sent on unlock instead
+  const canSend = online() && !(await isHardLocked(deviceId));
+  const commands = canSend ? policyCommands(policy.commands).map((c) => ({ commandId: uuidv4(), ...c })) : [];
+  await DevicePolicy.updateOne({ _id: policy._id }, { applyStatus: 'PENDING', results: commands.map(({ commandId, type }) => ({ commandId, type, status: 'SENT' })) });
+  for (const command of commands) {
+    if (!(await sendCommandToDevice(deviceId, command, policy.appliedBy))) return false;
   }
-  if (!isOnline) return false;
-  try {
-    ws.send(JSON.stringify(batchPayload));
-  } catch (err) {
-    logger.error(`[WS] ws.send (POLICY_PUSH) failed for ${deviceId}: ${err.message}`);
-    return false;
-  }
-  return true;
+  return commands.length > 0;
+};
+
+/** Ends the live monitor of a user who lost access. */
+const disconnectUser = (userId) => {
+  adminConnections.forEach((c) => {
+    if (c.userId === userId) c.ws.close(1008, 'Access removed');
+  });
 };
 
 const wsHandler = {
   setupWebSocket,
   broadcastToAdmins,
   sendCommandToDevice,
+  sendOrQueue,
+  sendHardLock,
+  isHardLocked,
+  disconnectUser,
   broadcastCommand,
   getConnectedDevices,
   disconnectDevice,
   waitForScreenshot,
-  pushPolicyToDevice,
-  broadcastCommandold
+  pushPolicyToDevice
 };
 
 export default wsHandler;

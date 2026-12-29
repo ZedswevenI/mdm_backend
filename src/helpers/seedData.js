@@ -11,18 +11,21 @@ const seedAdmin = async () => {
       logger.info('[Seed] Admin user already exists — skipping seed.');
       return;
     }
-    const passwordHash = await bcrypt.hash(process.env.SEED_ADMIN_PASSWORD || 'Admin@123', constants.BCRYPT_ROUNDS);
+    const { SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD } = process.env;
+    if (!SEED_ADMIN_EMAIL || !SEED_ADMIN_PASSWORD) {
+      logger.error('[Seed] No users exist. Set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD, then restart.');
+      return;
+    }
+    const passwordHash = await bcrypt.hash(SEED_ADMIN_PASSWORD, constants.BCRYPT_ROUNDS);
     await User.create({
       full_name: 'Super Admin',
-      email: process.env.SEED_ADMIN_EMAIL || 'admin@suguna-mdm.com',
+      email: SEED_ADMIN_EMAIL,
       password: passwordHash,
       role: constants.ROLES.SUPER_ADMIN,
       isActive: true,
       isdeleted: false
     });
     logger.info('[Seed] Default super admin created.');
-    logger.info(`[Seed] Email   : ${process.env.SEED_ADMIN_EMAIL || 'admin@suguna-mdm.com'}`);
-    logger.info(`[Seed] Password: ${process.env.SEED_ADMIN_PASSWORD || 'Admin@123'}`);
   } catch (err) {
     logger.error(`[Seed] Failed to seed admin: ${err.message}`);
   }

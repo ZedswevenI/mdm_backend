@@ -22,9 +22,10 @@ export const listStudentSchema = {
   additionalProperties: false,
   properties: {
     batchId: { type: 'string' },
+    deviceId: { type: 'string' },
     isActive: { type: 'boolean' },
     search: { type: 'string' },
-    limit: { type: 'number', minimum: 1, maximum: 1000 },
+    limit: { type: 'number', minimum: 1, maximum: 5000 },
     page: { type: 'number', minimum: 1 }
   }
 };
@@ -33,7 +34,8 @@ export const syncStudentSchema = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    batchId: { type: 'string' }
+    batchId: { type: 'string' },
+    confirmLargeChange: { type: 'boolean' }
   }
 };
 

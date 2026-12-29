@@ -1,4 +1,3 @@
-import { v4 as uuidv4 } from 'uuid';
 import PolicyGroup from '../models/PolicyGroup.js';
 import DevicePolicy from '../models/DevicePolicy.js';
 import Student from '../models/Student.js';
@@ -7,20 +6,11 @@ import constants from '../helpers/constants.js';
 import logger from '../helpers/logger.js';
 import wsHandler from '../helpers/wsHandler.js';
 import logActivity from '../helpers/activityLogger.js';
+import { setDevicePolicy } from '../helpers/devicePolicy.js';
 
 const pushToDevice = async (deviceId, studentId, policyId, policyName, commands, appliedBy) => {
-  const sent = await wsHandler.pushPolicyToDevice(deviceId, commands);
-  await DevicePolicy.findOneAndUpdate(
-    { deviceId, policyGroupId: policyId },
-    {
-      studentId,
-      commands,
-      lastAppliedAt: new Date(),
-      appliedBy,
-      applyStatus: sent ? 'APPLIED' : 'PENDING'
-    },
-    { upsert: true, new: true }
-  );
+  const saved = await setDevicePolicy(deviceId, policyId, { studentId, commands, appliedBy, applyStatus: 'PENDING' });
+  const sent = await wsHandler.pushPolicyToDevice(deviceId, saved);
   await logActivity(deviceId, 'POLICY_APPLIED', { policyId, policyName, status: sent ? 'SENT' : 'PENDING' }, studentId, 'system');
   return sent;
 };
@@ -111,17 +101,15 @@ const updatePolicy = async (req, res, next) => {
       }
       policy.commands = commands;
     }
+    const changed = !!commands && policy.isModified('commands');
     if (name !== undefined) policy.name = name;
     if (description !== undefined) policy.description = description;
     if (isActive !== undefined) policy.isActive = isActive;
     if (batches !== undefined) policy.batches = batches;
     policy.updatedBy = req.user.userId;
     await policy.save();
-    await DevicePolicy.updateMany({ policyGroupId: policyId, isdeleted: false }, { commands: policy.commands, applyStatus: 'PENDING' });
-    const devicePolicies = await DevicePolicy.find({
-      policyGroupId: policyId,
-      isdeleted: false
-    }).select('deviceId studentId');
+    // Renaming, mapping or deactivating a policy changes nothing on the tablets
+    const devicePolicies = changed && policy.isActive ? await DevicePolicy.find({ policyGroupId: policyId, isdeleted: false }).select('deviceId studentId') : [];
     const pushResults = await Promise.allSettled(devicePolicies.map((dp) => pushToDevice(dp.deviceId, dp.studentId, policyId, policy.name, policy.commands, req.user.userId)));
     const sent = pushResults.filter((r) => r.status === 'fulfilled' && r.value).length;
     const offline = pushResults.filter((r) => r.status === 'fulfilled' && !r.value).length;

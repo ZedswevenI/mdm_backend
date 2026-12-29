@@ -3,30 +3,12 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import AdmZip from 'adm-zip';
-import forge from 'node-forge';
 import constants from '../helpers/constants.js';
 import logger from '../helpers/logger.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const APK_PATH = path.join(__dirname, '../../apk/suguna-mdm.apk');
-
-const tryV1Cert = (apkPath) => {
-  try {
-    const zip = new AdmZip(apkPath);
-    const sigEntry = zip.getEntries().find((e) => e.entryName.startsWith('META-INF/') && /\.(RSA|DSA|EC)$/i.test(e.entryName));
-    if (!sigEntry) return null;
-    const p7Asn1 = forge.asn1.fromDer(forge.util.createBuffer(sigEntry.getData()));
-    const p7 = forge.pkcs7.messageFromAsn1(p7Asn1);
-    const cert = p7.certificates[0];
-    const certDer = forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes();
-    const sha256 = crypto.createHash('sha256').update(Buffer.from(certDer, 'binary')).digest('base64');
-    return sha256.replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
-  } catch {
-    return null;
-  }
-};
 
 const tryV2V3Cert = (apkBuffer) => {
   const EOCD_SIG = 0x06054b50;
@@ -76,12 +58,8 @@ const extractCertFromSigValue = (buf, start) => {
   return sha256.replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 };
 
-const getSignatureChecksum = (apkPath) => {
-  const v1 = tryV1Cert(apkPath);
-  if (v1) return v1;
-  const apkBuffer = fs.readFileSync(apkPath);
-  return tryV2V3Cert(apkBuffer);
-};
+// Android 11+ only accepts apps signed with scheme v2 or later, so v1 is not read
+const getSignatureChecksum = (apkPath) => tryV2V3Cert(fs.readFileSync(apkPath));
 
 const buildPayload = (serverUrl, certChecksum) => {
   const payload = {

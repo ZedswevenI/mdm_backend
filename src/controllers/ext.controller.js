@@ -5,6 +5,7 @@ import constants from '../helpers/constants.js';
 import logger from '../helpers/logger.js';
 import wsHandler from '../helpers/wsHandler.js';
 import logActivity from '../helpers/activityLogger.js';
+import { hardLock, unlock } from '../helpers/deviceLock.js';
 
 // ── POST /api/ext/device/lock ─────────────────────────────────────────────────
 const lockDevice = async (req, res, next) => {
@@ -26,14 +27,17 @@ const lockDevice = async (req, res, next) => {
       });
     }
 
+    if (device.lockStatus === 'HARD_LOCK') {
+      return res.status(constants.HTTP.BAD_REQUEST).json({
+        success: false,
+        message: 'Device is hard locked — unlock it first'
+      });
+    }
+
     // Find student mapped to device
     const student = await Student.findOne({ deviceId, isdeleted: false });
 
-    // Commands to push based on lock type
-    const commands = [{ commandId: uuidv4(), type: 'LOCK_SCREEN', payload: {} }];
-
     if (lockType === 'HARD_LOCK') {
-      commands.push({ commandId: uuidv4(), type: 'DISABLE_MDM_LAUNCHER', payload: {} }, { commandId: uuidv4(), type: 'HIDE_ALL_APPS', payload: {} }, { commandId: uuidv4(), type: 'DISABLE_STATUS_BAR', payload: {} });
       // Disable tab access on student
       if (student) {
         student.tabAccessEnabled = false;
@@ -42,19 +46,15 @@ const lockDevice = async (req, res, next) => {
       }
     }
 
-    // Push commands to device
-    let commandsSent = false;
-    for (const cmd of commands) {
-      const sent = await wsHandler.sendCommandToDevice(deviceId, cmd);
-      if (sent) commandsSent = true;
+    let commandsSent;
+    if (lockType === 'HARD_LOCK') {
+      commandsSent = await hardLock(device, 'external-api', reason);
+    } else {
+      // A soft lock only turns the screen off
+      Object.assign(device, { lockStatus: lockType, lockReason: reason, lockedAt: new Date(), lockedBy: 'external-api' });
+      await device.save();
+      commandsSent = await wsHandler.sendCommandToDevice(deviceId, { commandId: uuidv4(), type: 'LOCK_SCREEN', payload: {} });
     }
-
-    // Update device lock status
-    device.lockStatus = lockType;
-    device.lockReason = reason;
-    device.lockedAt = new Date();
-    device.lockedBy = 'external-api';
-    await device.save();
 
     // Log activity
     await logActivity(deviceId, 'DEVICE_LOCKED', { lockType, reason, commandsSent }, student?.studentId || null, 'external');
@@ -101,10 +101,7 @@ const unlockDevice = async (req, res, next) => {
     const wasHardLocked = device.lockStatus === 'HARD_LOCK';
     const student = await Student.findOne({ deviceId, isdeleted: false });
 
-    // Restore commands based on previous lock type
-    const commands = [];
     if (wasHardLocked) {
-      commands.push({ commandId: uuidv4(), type: 'ENABLE_MDM_LAUNCHER', payload: {} }, { commandId: uuidv4(), type: 'SHOW_ALL_APPS', payload: {} }, { commandId: uuidv4(), type: 'ENABLE_STATUS_BAR', payload: {} });
       // Re-enable tab access on student
       if (student) {
         student.tabAccessEnabled = true;
@@ -113,19 +110,7 @@ const unlockDevice = async (req, res, next) => {
       }
     }
 
-    // Push restore commands
-    let commandsSent = false;
-    for (const cmd of commands) {
-      const sent = await wsHandler.sendCommandToDevice(deviceId, cmd);
-      if (sent) commandsSent = true;
-    }
-
-    // Update device lock status
-    device.lockStatus = 'UNLOCKED';
-    device.lockReason = reason;
-    device.lockedAt = null;
-    device.lockedBy = null;
-    await device.save();
+    const commandsSent = await unlock(device, reason);
 
     // Log activity
     await logActivity(deviceId, 'DEVICE_UNLOCKED', { reason, commandsSent }, student?.studentId || null, 'external');
