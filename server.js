@@ -16,6 +16,7 @@ import { authorizeSocket } from './src/device/auth.js';
 import extRoutes from './src/routes/ext/index.routes.js';
 import { fileURLToPath } from 'url';
 import path from 'path';
+import mongoose from 'mongoose';
 
 dotenv.config();
 checkConfig();
@@ -68,7 +69,10 @@ app.use('/api/web/', webRoutes);
 app.use('/api/mob/', mobileRoutes);
 app.use('/api/ext/', extRoutes);
 app.use('/api/v2/device', deviceRoutes);
-app.get('/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
+app.get('/health', (_req, res) => {
+  const ready = mongoose.connection.readyState === 1;
+  res.status(ready ? 200 : 503).json({ status: ready ? 'ok' : 'database unavailable', environment: process.env.APP_ENV || 'default', time: new Date().toISOString() });
+});
 app.use(errorHandler);
 
 const wss = new WebSocketServer({
@@ -100,6 +104,14 @@ process.on('uncaughtException', (err) => {
   logger.error(`[Process] Uncaught exception: ${err.stack || err.message}`);
   // Give logger time to flush, then exit — the process is in an unknown state
   setTimeout(() => process.exit(1), 500);
+});
+
+// Sent before a new version starts: finish requests, then let tablets reconnect by themselves
+process.on('SIGTERM', () => {
+  logger.info('[Process] Stopping');
+  server.close(() => mongoose.disconnect().finally(() => process.exit(0)));
+  wss.clients.forEach((ws) => ws.close(1001, 'Server restarting'));
+  setTimeout(() => process.exit(0), 10000).unref();
 });
 
 connectDB().then(() => {

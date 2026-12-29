@@ -142,7 +142,7 @@ test('the admin password never reaches the log', () => assert.ok(!s.out.text.inc
 
 test('the server refuses to start with weak secrets', async () => {
   const uri = 'mongodb://127.0.0.1:1/x?serverSelectionTimeoutMS=300';
-  for (const bad of [{ JWT_SECRET: 'change-this-jwt-secret-key' }, { JWT_REFRESH_SECRET: '' }, { JWT_SECRET: 'x'.repeat(64), JWT_REFRESH_SECRET: 'x'.repeat(64) }]) {
+  for (const bad of [{ JWT_SECRET: 'change-this-jwt-secret-key' }, { JWT_REFRESH_SECRET: '' }, { JWT_SECRET: 'x'.repeat(64), JWT_REFRESH_SECRET: 'x'.repeat(64) }, { APP_ENV: 'staging', DATABASE: 'z7i_MDM_PROD' }, { DATABASE: 'mdm_staging' }]) {
     const { exited, out } = launch(serverEnv({ PORT: '0', MONGO_URI: uri, ...bad }));
     assert.equal(await exited, 1);
     assert.match(out.text, /\[Config\]/);

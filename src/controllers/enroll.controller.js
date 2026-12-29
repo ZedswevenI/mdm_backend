@@ -9,7 +9,8 @@ import logger from '../helpers/logger.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const APK_PATH = path.join(__dirname, '../../apk/suguna-mdm.apk');
+// On hosts that forget files between deployments, point this to a volume
+const APK_PATH = process.env.APK_PATH || path.join(__dirname, '../../apk/suguna-mdm.apk');
 
 const getSignatureChecksum = (apkPath) => signerOf(fs.readFileSync(apkPath));
 
