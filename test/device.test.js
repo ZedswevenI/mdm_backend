@@ -158,7 +158,10 @@ test('policy is signed, compiled from the class policy and only changes when nee
 
 test('commands are signed, ordered, repeated until answered and expire', async () => {
   const t = await joined();
-  assert.equal((await send(t.deviceId, 'GET_DEVICE_INFO')).status, 503, 'offline');
+  const waiting = await send(t.deviceId, 'GET_DEVICE_INFO');
+  assert.deepEqual([waiting.status, waiting.body.data.waitsMinutes], [200, 60], 'offline: kept for an hour, and staff are told');
+  assert.equal((await send(t.deviceId, 'REQUEST_SCREENSHOT')).status, 503, 'nobody waits for a picture');
+  await s.db.collection('commandlogs').updateOne({ deviceId: t.deviceId, type: 'REQUEST_SCREENSHOT' }, { $set: { expiresAt: new Date(0) } });
   await t.connect();
   let open = await t.commands();
   assert.deepEqual(open.map((c) => c.type), ['GET_DEVICE_INFO'], 'kept while offline');
@@ -168,7 +171,7 @@ test('commands are signed, ordered, repeated until answered and expire', async (
   await send(t.deviceId, 'LOCK_SCREEN');
   await until(() => t.messages.some((m) => m.type === 'COMMAND'));
   open = await t.commands();
-  assert.deepEqual(open.map((c) => c.seq), [1, 2]);
+  assert.deepEqual(open.map((c) => c.seq), [1, 3]);
   open.forEach((c) => t.answer(c.jti));
   await until(async () => (await t.commands()).length === 0);
   await send(t.deviceId, 'REBOOT');
@@ -268,6 +271,18 @@ test('app files are only fetched from allowed hosts', async () => {
     await s.db.collection('whitelistedapps').updateOne({ appId: 'a-2' }, { $set: { appUrl } });
     assert.equal((await s.post(`${V2}/apps/check`, { appId: 'a-2' }, admin)).status, 422, appUrl);
   }
+});
+
+test('a removed app can be added again, and another package starts unchecked', async () => {
+  const api = (path, body) => s.post('/api/web/apps/' + path, body, admin);
+  const made = (await api('create', { appName: 'Notes', packageName: 'com.test.notes' })).body.data;
+  assert.equal((await api('delete', { appId: made.appId })).status, 200);
+  const again = await api('create', { appName: 'Notes', packageName: 'com.test.notes' });
+  assert.equal(again.status, 201);
+  assert.notEqual(again.body.data.appId, made.appId);
+  await s.db.collection('whitelistedapps').updateOne({ appId: again.body.data.appId }, { $set: { sha256: 'x', signerSha256: 'y', examApp: true } });
+  const moved = (await api('update', { appId: again.body.data.appId, packageName: 'com.test.other' })).body.data;
+  assert.deepEqual([moved.sha256, moved.signerSha256, moved.examApp], [null, null, false]);
 });
 
 test('the signer is read from an APK signing block', () => {

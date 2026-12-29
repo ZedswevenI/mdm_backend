@@ -35,6 +35,10 @@ const sendCommand = async (req, res, next) => {
     if (!constants.SIGNED_COMMANDS[type] && (await wsHandler.hasIdentity(deviceId))) return refuse(res, constants.HTTP.CONFLICT, 'This is set by the tablet\'s policy and cannot be sent as a command');
     const command = { commandId: uuidv4(), type, payload };
     const sent = await wsHandler.sendCommandToDevice(deviceId, command, req.user.userId);
+    if (!sent && type !== 'REQUEST_SCREENSHOT' && constants.SIGNED_COMMANDS[type] && (await wsHandler.hasIdentity(deviceId))) {
+      logger.info(`[CMD] ${type} waits for device ${deviceId}, by ${req.user.userId}`);
+      return res.status(constants.HTTP.OK).json({ success: true, data: { commandId: command.commandId, waitsMinutes: constants.SIGNED_COMMANDS[type] } });
+    }
     if (!sent) {
       return res.status(constants.HTTP.SERVICE_UNAVAILABLE).json({
         success: false,

@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import { WebSocketServer } from 'ws';
 import connectDB from './src/config/connect.js';
 import checkConfig from './src/config/check.js';
+import { UPLOADS } from './src/config/uploads.js';
 import errorHandler from './src/middlewares/errorHandler.js';
 import logger from './src/helpers/logger.js';
 import wsHandler from './src/helpers/wsHandler.js';
@@ -14,8 +15,6 @@ import mobileRoutes from './src/routes/mobile/index.routes.js';
 import { deviceRoutes } from './src/device/routes.js';
 import { authorizeSocket } from './src/device/auth.js';
 import extRoutes from './src/routes/ext/index.routes.js';
-import { fileURLToPath } from 'url';
-import path from 'path';
 import mongoose from 'mongoose';
 
 dotenv.config();
@@ -32,8 +31,6 @@ if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PRO
 const server = http.createServer(app);
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 const parsed = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
@@ -64,7 +61,7 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use('/uploads', express.static(UPLOADS));
 app.use('/api/web/', webRoutes);
 app.use('/api/mob/', mobileRoutes);
 app.use('/api/ext/', extRoutes);

@@ -1,13 +1,12 @@
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { randomUUID } from 'crypto';
 import constants from '../helpers/constants.js';
 import logger from '../helpers/logger.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const UPLOAD_DIR = path.join(__dirname, '../../uploads/wallpapers');
+import { UPLOADS } from '../config/uploads.js';
+
+const UPLOAD_DIR = path.join(UPLOADS, 'wallpapers');
 
 // Ensure upload directory exists
 if (!fs.existsSync(UPLOAD_DIR)) {

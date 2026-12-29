@@ -16,6 +16,8 @@ const createApp = async (req, res, next) => {
       });
     }
 
+    // An app that was removed before comes back as a new entry; the package name can only exist once
+    await WhitelistedApp.deleteOne({ packageName: packageName.trim(), isdeleted: true });
     const app = await WhitelistedApp.create({
       appName: appName.trim(),
       packageName: packageName.trim(),
@@ -83,7 +85,12 @@ const updateApp = async (req, res, next) => {
     }
 
     if (appName !== undefined) app.appName = appName.trim();
-    if (packageName !== undefined) app.packageName = packageName.trim();
+    if (packageName !== undefined && packageName.trim() !== app.packageName) {
+      await WhitelistedApp.deleteOne({ packageName: packageName.trim(), isdeleted: true });
+      app.packageName = packageName.trim();
+      // Another app: nothing known about the old one counts for it
+      Object.assign(app, { sha256: null, signerSha256: null, examApp: false, clearOnUpdate: false });
+    }
     if (appUrl !== undefined && appUrl.trim() !== app.appUrl) {
       app.appUrl = appUrl.trim();
       // Another file: tablets must not install it until it has been checked

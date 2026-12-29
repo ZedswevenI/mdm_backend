@@ -34,6 +34,20 @@ const steps = {
   },
   /** apps <package,package>: changes the approved apps of the test class, as the dashboard would */
   apps: (list) => post('/api/web/policy/update', { policyId: 'tablet-test', commands: [{ type: 'SET_APP_ALLOWLIST', payload: { apps: list.split(',').map((packageName) => ({ packageName, appUrl: '' })) } }] }, admin),
+  /** wallpaper <jpg or png>, or "none": uploads it and sets it for the test class */
+  async wallpaper(file) {
+    const policy = await db.collection('policygroups').findOne({ policyId: 'tablet-test' });
+    const commands = policy.commands.filter((c) => c.type !== 'SET_WALLPAPER');
+    if (file !== 'none') {
+      const form = new FormData();
+      form.append('wallpaper', new Blob([readFileSync(file)], { type: file.endsWith('png') ? 'image/png' : 'image/jpeg' }), 'wallpaper');
+      const r = await (await fetch(`${base}/api/web/wallpaper/upload`, { method: 'POST', headers: admin, body: form })).json();
+      if (!r.success) throw new Error(r.message);
+      commands.push({ type: 'SET_WALLPAPER', payload: { url: r.data.wallpaperUrl } });
+    }
+    await post('/api/web/policy/update', { policyId: 'tablet-test', commands }, admin);
+    return commands.at(-1);
+  },
   /** examapp <package>: lets this app start the exam lock itself */
   async examapp(packageName) {
     await db.collection('whitelistedapps').updateOne({ packageName }, { $set: { examApp: true, isdeleted: false }, $setOnInsert: { appId: `tablet-test-${packageName}`, appName: packageName, appUrl: '' } }, { upsert: true });
