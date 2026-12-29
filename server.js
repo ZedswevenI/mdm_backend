@@ -116,7 +116,7 @@ process.on('SIGTERM', () => {
 
 connectDB().then(() => {
   server.listen(PORT, HOST, () => {
-    logger.info(`Suguna MDM Backend running on http://${HOST}:${PORT}`);
+    logger.info(`Z7i MDM Backend running on http://${HOST}:${PORT}`);
     logger.info(`WebSocket endpoint : ws://${HOST}:${PORT}/ws/:deviceId`);
     logger.info(`Web API            : http://${HOST}:${PORT}/api/web`);
     logger.info(`Mobile API         : http://${HOST}:${PORT}/api/mob`);

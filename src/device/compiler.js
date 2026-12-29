@@ -6,7 +6,7 @@ import { currentDevicePolicy } from '../helpers/devicePolicy.js';
 import { sha256, signEnvelope } from './crypto.js';
 
 const EXAM_HORIZON_MS = 14 * 86400000;
-const AGENT = 'com.suguna.mdm';
+const AGENT = 'com.z7i.mdm';
 
 /** Turns a policy's command list into settings. Order and contradictions no longer matter. */
 export const classroomFrom = (commands) => {
@@ -62,6 +62,8 @@ const compile = async (device) => {
       blockCamera: e.blockCamera,
       blockBluetooth: e.blockBluetooth
     })),
+    // Google account ids (digits), the same for all tablets of the school
+    resetAccounts: (process.env.RESET_PROTECTION_ACCOUNTS || '').split(',').map((v) => v.trim()).filter((v) => /^\d{10,30}$/.test(v)),
     // Only checked files can be installed: the tablet compares both values
     releases: catalog.filter((a) => a.appUrl && a.sha256 && a.signerSha256).map((a) => ({ package: a.packageName, url: a.appUrl, sha256: a.sha256, signerSha256: a.signerSha256 }))
   };

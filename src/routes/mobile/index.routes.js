@@ -10,6 +10,6 @@ router.use('/enroll', enrollRoutes);
 router.use('/student', legacyOnly, mobStudentRoutes);
 router.use('/device', legacyOnly, mobDeviceRoutes);
 
-router.use('/', (req, res) => res.json({ message: 'Suguna MDM — Mobile API v2' }));
+router.use('/', (req, res) => res.json({ message: 'Z7i MDM — Mobile API v2' }));
 
 export default router;

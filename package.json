@@ -1,7 +1,7 @@
 {
-  "name": "suguna-mdm-backend",
+  "name": "z7i-mdm-backend",
   "version": "2.0.0",
-  "description": "MDM backend server for Suguna institution device management",
+  "description": "MDM backend server for Z7i Institute device management",
   "main": "server.js",
   "type": "module",
   "scripts": {

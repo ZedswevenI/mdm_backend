@@ -28,6 +28,6 @@ router.use('/wallpaper', wallpaperRoutes);
 router.use('/analytics', analyticsRoutes);
 router.use('/apps', appRoutes);
 
-router.use('/', (req, res) => res.json({ message: 'Suguna MDM — Web API v2' }));
+router.use('/', (req, res) => res.json({ message: 'Z7i MDM — Web API v2' }));
 
 export default router;

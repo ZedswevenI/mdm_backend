@@ -10,14 +10,14 @@ import logger from '../helpers/logger.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 // On hosts that forget files between deployments, point this to a volume
-const APK_PATH = process.env.APK_PATH || path.join(__dirname, '../../apk/suguna-mdm.apk');
+const APK_PATH = process.env.APK_PATH || path.join(__dirname, '../../apk/z7i-mdm.apk');
 
 const getSignatureChecksum = (apkPath) => signerOf(fs.readFileSync(apkPath));
 
 const buildPayload = (serverUrl, certChecksum, token) => {
   const payload = {
     'android.app.extra.PROVISIONING_MODE': 'fully_managed_device',
-    'android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME': 'com.suguna.mdm/.admin.MdmDeviceAdminReceiver',
+    'android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME': 'com.z7i.mdm/.admin.MdmDeviceAdminReceiver',
     'android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION': `${serverUrl}/api/mob/enroll/apk`,
     'android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM': certChecksum,
     'android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE': { enrollment_token: token },
@@ -42,7 +42,7 @@ const getQrCode = async (req, res, next) => {
     if (!fs.existsSync(APK_PATH)) {
       return res.status(constants.HTTP.NOT_FOUND).json({
         success: false,
-        message: 'APK not found. Copy suguna-mdm.apk into the /apk folder.'
+        message: 'APK not found. Copy z7i-mdm.apk into the /apk folder.'
       });
     }
     let certChecksum;
@@ -102,7 +102,7 @@ const downloadApk = async (req, res, next) => {
       return res.status(constants.HTTP.NOT_FOUND).send('APK not found');
     }
     logger.info('[Enroll] APK download requested');
-    return res.download(APK_PATH, 'suguna-mdm.apk');
+    return res.download(APK_PATH, 'z7i-mdm.apk');
   } catch (err) {
     next(err);
   }
