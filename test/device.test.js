@@ -153,7 +153,7 @@ test('commands are signed, ordered, repeated until answered and expire', async (
   await s.db.collection('commandlogs').updateOne({ deviceId: t.deviceId, type: 'REBOOT' }, { $set: { expiresAt: new Date(0) } });
   assert.equal((await t.commands()).length, 0);
   const before = t.messages.length;
-  await send(t.deviceId, 'DISABLE_MDM_LAUNCHER');
+  assert.equal((await send(t.deviceId, 'DISABLE_MDM_LAUNCHER')).status, 409);
   await wait(200);
   assert.ok(t.messages.slice(before).every((m) => m.type === 'SYNC'), 'settings cannot be changed by command');
   t.ws.close();

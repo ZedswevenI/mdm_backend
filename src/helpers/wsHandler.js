@@ -167,7 +167,7 @@ const setupWebSocket = (wss) => {
 const handleDeviceMessage = async (deviceId, message) => {
   const { event } = message;
   // Tablets with an identity use the device API for everything except answers and presence
-  if (deviceConnections.get(deviceId)?.trusted && !['COMMAND_RESULT', 'LOCATION_RESULT'].includes(event)) return;
+  if (deviceConnections.get(deviceId)?.trusted && !['COMMAND_RESULT', 'LOCATION_RESULT', 'SCREENSHOT_RESULT'].includes(event)) return;
   if (event === 'REGISTER') {
     if (await Device.exists({ deviceId, isdeleted: true })) {
       logger.warn(`[WS] REGISTER from deleted device ${deviceId} — ignored`);
@@ -563,6 +563,7 @@ const wsHandler = {
   sendHardLock,
   isHardLocked,
   disconnectUser,
+  hasIdentity,
   notifySync,
   notifyAllSync,
   commandEnvelope,

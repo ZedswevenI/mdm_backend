@@ -99,7 +99,7 @@ const constants = {
   // Settings the dashboard's policy editor does not show yet, so saving there must not drop them
   KEEP_ON_EDIT: ['SET_WEBSITES', 'SET_SCHEDULE', 'BLOCK_SCREEN_CAPTURE', 'ALLOW_SCREEN_CAPTURE', 'BLOCK_CAMERA', 'ALLOW_CAMERA', 'BLOCK_BLUETOOTH', 'ALLOW_BLUETOOTH'],
   // What tablets with an identity accept as a command, and for how many minutes. The rest is policy
-  SIGNED_COMMANDS: { LOCK_SCREEN: 5, REBOOT: 5, GET_DEVICE_INFO: 60, GET_LOCATION: 60, CLEAR_APP_DATA: 60, REMOVE_MDM: 1440, FACTORY_RESET: 1440 },
+  SIGNED_COMMANDS: { LOCK_SCREEN: 5, REBOOT: 5, GET_DEVICE_INFO: 60, GET_LOCATION: 60, REQUEST_SCREENSHOT: 1, CLEAR_APP_DATA: 60, REMOVE_MDM: 1440, FACTORY_RESET: 1440 },
   // Found in older policies. DISABLE_WIFI can cut a tablet off for good; the tablet ignores the others
   NOT_SENT: ['SET_WEBSITES', 'SET_SCHEDULE', 'BLOCK_SCREEN_CAPTURE', 'ALLOW_SCREEN_CAPTURE', 'BLOCK_CAMERA', 'ALLOW_CAMERA', 'BLOCK_BLUETOOTH', 'ALLOW_BLUETOOTH', 'DISABLE_WIFI', 'HIDE_ALL_APPS', 'SHOW_ALL_APPS', 'SET_LAUNCHER_APPS'],
   // Android does not let an MDM app change this, so failing does not count against a policy

@@ -32,6 +32,7 @@ const sendCommand = async (req, res, next) => {
     }
     if (req.user.role === constants.ROLES.OPERATOR && !constants.OPERATOR_COMMANDS.includes(type)) return refuse(res, constants.HTTP.FORBIDDEN, constants.MESSAGES.FORBIDDEN);
     if (badInstall(type, payload, res)) return;
+    if (!constants.SIGNED_COMMANDS[type] && (await wsHandler.hasIdentity(deviceId))) return refuse(res, constants.HTTP.CONFLICT, 'This is set by the tablet\'s policy and cannot be sent as a command');
     const command = { commandId: uuidv4(), type, payload };
     const sent = await wsHandler.sendCommandToDevice(deviceId, command, req.user.userId);
     if (!sent) {
