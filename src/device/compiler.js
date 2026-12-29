@@ -1,3 +1,4 @@
+import AppRefresh from '../models/AppRefresh.js';
 import Device from '../models/Device.js';
 import Exam from '../models/Exam.js';
 import Student from '../models/Student.js';
@@ -6,7 +7,8 @@ import { currentDevicePolicy } from '../helpers/devicePolicy.js';
 import { sha256, signEnvelope } from './crypto.js';
 
 const EXAM_HORIZON_MS = 14 * 86400000;
-const AGENT = 'com.z7i.mdm';
+const REFRESH_DAYS = 30;
+export const AGENT = 'com.z7i.mdm';
 
 /** Turns a policy's command list into settings. Order and contradictions no longer matter. */
 export const classroomFrom = (commands) => {
@@ -42,6 +44,11 @@ const compile = async (device) => {
   const classroom = classroomFrom(policy?.commands ?? []);
   const wanted = [...new Set([AGENT, ...classroom.packages, ...(classroom.schedule?.afterHoursPackages ?? []), ...exams.flatMap((e) => [e.packageName, ...e.extraPackages])])];
   const catalog = await WhitelistedApp.find({ packageName: { $in: wanted }, isdeleted: false }).sort({ packageName: 1 }).lean();
+  const refreshes = await AppRefresh.aggregate([
+    { $match: { packageName: { $in: wanted }, createdAt: { $gt: new Date(now - REFRESH_DAYS * 86400000) }, $or: [{ batches: { $size: 0 } }, { batches: student?.batchId ?? '' }] } },
+    { $group: { _id: '$packageName', at: { $max: '$createdAt' } } },
+    { $sort: { _id: 1 } }
+  ]);
   return {
     student: student ? { name: student.name, enrollmentNumber: student.enrollmentNumber } : null,
     lock: { locked: device.lockStatus === 'HARD_LOCK', message: device.lockStatus === 'HARD_LOCK' ? device.lockReason || '' : '' },
@@ -63,7 +70,8 @@ const compile = async (device) => {
     // Google account ids (digits), the same for all tablets of the school
     resetAccounts: (process.env.RESET_PROTECTION_ACCOUNTS || '').split(',').map((v) => v.trim()).filter((v) => /^\d{10,30}$/.test(v)),
     // Only checked files can be installed: the tablet compares both values
-    releases: catalog.filter((a) => a.appUrl && a.sha256 && a.signerSha256).map((a) => ({ package: a.packageName, url: a.appUrl, sha256: a.sha256, signerSha256: a.signerSha256 }))
+    releases: catalog.filter((a) => a.appUrl && a.sha256 && a.signerSha256).map((a) => ({ package: a.packageName, url: a.appUrl, sha256: a.sha256, signerSha256: a.signerSha256, clearOnUpdate: a.clearOnUpdate === true })),
+    refreshes: refreshes.map((r) => ({ package: r._id, at: r.at.getTime() }))
   };
 };
 

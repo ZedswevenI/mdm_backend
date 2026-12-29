@@ -233,6 +233,31 @@ test('editing a policy in the dashboard keeps settings it does not show', async 
   assert.equal((await s.post('/api/web/policy/update', { policyId: 'p-1', commands: [{ type: 'SET_SCHEDULE', payload: { periods: 'bad' } }] }, admin)).status, 422);
 });
 
+test('an app can be refreshed for a class or everywhere, also on tablets that were offline', async () => {
+  const inClass = await joined();
+  const other = await joined();
+  await s.db.collection('students').insertOne({ studentId: 's-r', enrollmentNumber: 'E-r', name: 'Student r', batchId: 'b-r', deviceId: null, isActive: true, tabAccessEnabled: true, isdeleted: false });
+  await s.db.collection('policygroups').insertOne({ policyId: 'p-r', name: 'Refresh', batches: ['b-r'], isActive: true, isdeleted: false, isDefault: false, commands: [{ type: 'SET_APP_ALLOWLIST', payload: { apps: [{ packageName: 'com.example.learn' }] } }] });
+  assert.equal((await s.post('/api/web/students/assign-device', { studentId: 's-r', deviceId: inClass.deviceId }, admin)).status, 200);
+  const app = 'com.example.learn';
+  const at = async (t) => (await t.policy()).content.refreshes?.find((r) => r.package === app)?.at;
+  assert.equal(await at(inClass), undefined);
+  const refresh = (body, who = admin) => s.post(`${V2}/apps/refresh`, body, who);
+  assert.equal((await refresh({ packageName: app, allTablets: true }, operator)).status, 403);
+  assert.equal((await refresh({ packageName: app })).status, 422, 'never everywhere by mistake');
+  assert.equal((await refresh({ packageName: 'com.z7i.mdm', allTablets: true })).status, 422);
+  assert.equal((await refresh({ packageName: app, batches: ['b-other'] })).status, 201);
+  assert.equal(await at(inClass), undefined, 'another class');
+  await refresh({ packageName: app, batches: ['b-r'] });
+  const first = await at(inClass);
+  assert.ok(first > 0);
+  assert.equal(await at(other), undefined, 'a tablet without a student is not in the class');
+  await wait(5);
+  await refresh({ packageName: app, allTablets: true });
+  assert.ok((await at(inClass)) > first, 'the newest request counts');
+  assert.equal((await s.post(`${V2}/apps/options`, { appId: 'a-1', clearOnUpdate: true }, admin)).body.data.clearOnUpdate, true);
+});
+
 test('app files are only fetched from allowed hosts', async () => {
   for (const appUrl of ['http://files.test/a.apk', 'https://127.0.0.1/a.apk', 'https://169.254.169.254/latest']) {
     await s.db.collection('whitelistedapps').updateOne({ appId: 'a-2' }, { $set: { appUrl } });

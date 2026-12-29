@@ -34,10 +34,12 @@ const steps = {
   },
   /** apps <package,package>: changes the approved apps of the test class, as the dashboard would */
   apps: (list) => post('/api/web/policy/update', { policyId: 'tablet-test', commands: [{ type: 'SET_APP_ALLOWLIST', payload: { apps: list.split(',').map((packageName) => ({ packageName, appUrl: '' })) } }] }, admin),
+  /** refresh <package>: for the test class */
+  refresh: (packageName) => post(`${V2}/apps/refresh`, { packageName, batches: ['tablet-test'] }, admin),
   code: () => post(`${V2}/enrollment/create`, { label: 'Tablet test' }, admin),
   async assign(id = '1') { return post('/api/web/students/assign-device', { studentId: `tablet-test-${id}`, deviceId: await newest() }, admin); },
   unassign: (id = '1') => post('/api/web/students/unassign-device', { studentId: `tablet-test-${id}` }, admin),
-  async command(type) { return post('/api/web/commands/send', { deviceId: await newest(), type }, admin); },
+  async command(type, packageName) { return post('/api/web/commands/send', { deviceId: await newest(), type, ...(packageName && { payload: { packageName } }) }, admin); },
   async lock() { return post('/api/ext/device/lock', { deviceId: await newest(), lockType: 'HARD_LOCK' }, { 'x-api-key': process.env.EXTERNAL_API_KEY }); },
   async unlock() { return post('/api/ext/device/unlock', { deviceId: await newest() }, { 'x-api-key': process.env.EXTERNAL_API_KEY }); },
   /** staffcode maintenance|exam|pin|wifi */

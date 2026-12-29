@@ -1,3 +1,5 @@
+import AppRefresh from '../models/AppRefresh.js';
+import { AGENT } from './compiler.js';
 import { randomInt } from 'crypto';
 import Device from '../models/Device.js';
 import EnrollmentToken from '../models/EnrollmentToken.js';
@@ -76,6 +78,24 @@ export const cancelExam = wrap(async (req, res) => {
   logger.info(`[Exam] ${exam.examId} cancelled by ${req.user.userId}`);
   await notifyBatches(exam.batches);
   res.json({ success: true });
+});
+
+/** Deletes an app's data once on the tablets of these batches, or on all. Students are logged out of it; what was not sent is lost. */
+export const refreshApp = wrap(async (req, res) => {
+  const { packageName, batches = [] } = req.body;
+  if (packageName === AGENT) return fail(res, 422, 'The MDM app cannot be refreshed');
+  await AppRefresh.create({ packageName, batches, createdBy: req.user.userId });
+  logger.info(`[Apps] Refresh of ${packageName} for ${batches.length ? `${batches.length} batches` : 'all tablets'} by ${req.user.userId}`);
+  if (batches.length) await notifyBatches(batches);
+  else wsHandler.notifyAllSync();
+  res.status(201).json({ success: true });
+});
+
+export const setAppOptions = wrap(async (req, res) => {
+  const app = await WhitelistedApp.findOneAndUpdate({ appId: req.body.appId, isdeleted: false }, { clearOnUpdate: req.body.clearOnUpdate, updatedBy: req.user.userId }, { returnDocument: 'after' });
+  if (!app) return fail(res, 404, 'App not found');
+  wsHandler.notifyAllSync();
+  res.json({ success: true, data: { packageName: app.packageName, clearOnUpdate: app.clearOnUpdate } });
 });
 
 /** Downloads the catalog file once and records its hash and signer. Tablets install nothing else. */

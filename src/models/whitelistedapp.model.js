@@ -10,6 +10,8 @@ const whitelistedAppSchema = new mongoose.Schema(
     sha256: { type: String, default: null },
     signerSha256: { type: String, default: null },
     sizeBytes: { type: Number, default: null },
+    // Tablets delete the app's data once after installing a new version, so nothing old is shown
+    clearOnUpdate: { type: Boolean, default: false },
     checkedAt: { type: Date, default: null },
     checkedBy: { type: String, default: null },
     isdeleted: { type: Boolean, default: false },

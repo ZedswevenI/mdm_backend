@@ -31,4 +31,6 @@ staffRoutes.post('/recovery-code', ...admin, validate(schema.recoverySchema), st
 staffRoutes.post('/exams/create', ...admin, validate(schema.examSchema), staff.createExam);
 staffRoutes.post('/exams/list', validatetoken, staff.listExams);
 staffRoutes.post('/exams/cancel', ...admin, validate(schema.examIdSchema), staff.cancelExam);
+staffRoutes.post('/apps/refresh', ...admin, validate(schema.refreshAppSchema), staff.refreshApp);
+staffRoutes.post('/apps/options', ...admin, validate(schema.appOptionsSchema), staff.setAppOptions);
 staffRoutes.post('/apps/check', ...admin, validate(schema.checkAppSchema), staff.checkApp);
