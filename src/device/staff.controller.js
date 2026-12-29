@@ -9,7 +9,7 @@ import WhitelistedApp from '../models/whitelistedapp.model.js';
 import logActivity from '../helpers/activityLogger.js';
 import logger from '../helpers/logger.js';
 import wsHandler from '../helpers/wsHandler.js';
-import { recoveryCode, sha256 } from './crypto.js';
+import { CODE_WINDOW_MS, CODES_PER_WINDOW, recoveryCode, sha256 } from './crypto.js';
 import { inspectApk } from './apk.js';
 
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
@@ -38,12 +38,23 @@ export const revokeTokens = wrap(async (req, res) => {
   res.json({ success: true, data: { revoked: r.modifiedCount } });
 });
 
+/** Every call gives another code. Using one on the tablet ends all codes made before it. */
 export const createRecoveryCode = wrap(async (req, res) => {
   const { deviceId, purpose, reason } = req.body;
-  const device = await Device.findOne({ deviceId, isdeleted: false }).select('+recoverySecret');
-  if (!device?.recoverySecret) return fail(res, 404, 'This tablet has no recovery code');
+  const now = Date.now();
+  const window = Math.floor(now / CODE_WINDOW_MS);
+  const last = `staffCodes.${purpose}`;
+  const has = { deviceId, isdeleted: false, recoverySecret: { $ne: null } };
+  // In one step each, so that two administrators never get the same code
+  const change = (filter, update) => Device.findOneAndUpdate({ ...has, ...filter }, update, { returnDocument: 'after' }).select('+recoverySecret +staffCodes');
+  const device =
+    (await change({ [`${last}.window`]: window, [`${last}.nth`]: { $lt: CODES_PER_WINDOW - 1 } }, { $inc: { [`${last}.nth`]: 1 } })) ??
+    (await change({ [`${last}.window`]: { $ne: window } }, { $set: { [last]: { window, nth: 0 } } })) ??
+    (await change({ [`${last}.window`]: window, [`${last}.nth`]: { $lt: CODES_PER_WINDOW - 1 } }, { $inc: { [`${last}.nth`]: 1 } }));
+  if (!device) return (await Device.exists(has)) ? fail(res, 429, 'Too many codes for this tablet. Try again in a few minutes') : fail(res, 404, 'This tablet has no recovery code');
   await logActivity(deviceId, 'RECOVERY_CODE_CREATED', { purpose, reason, by: req.user.userId }, null, 'system');
-  res.json({ success: true, data: { code: recoveryCode(device.recoverySecret, purpose), validMinutes: 15 } });
+  const code = recoveryCode(device.recoverySecret, purpose, now, device.staffCodes[purpose].nth);
+  res.json({ success: true, data: { code, validMinutes: 15, validUntil: new Date((window + 2) * CODE_WINDOW_MS) } });
 });
 
 const notifyBatches = async (batches) => {

@@ -48,11 +48,13 @@ export const verifyDeviceSignature = (spkiBase64, text, signature) => {
   }
 };
 
-const CODE_WINDOW_MS = 15 * 60 * 1000;
+export const CODE_WINDOW_MS = 15 * 60 * 1000;
+/** How many different codes one quarter of an hour has for each purpose. The tablet tries them all. */
+export const CODES_PER_WINDOW = 10;
 
-/** Eight digits staff can type on a tablet that has no network. Valid for one purpose, for 15 to 30 minutes. */
-export const recoveryCode = (secret, purpose, now = Date.now()) => {
-  const mac = createHmac('sha256', Buffer.from(secret, 'base64url')).update(`${purpose}:${Math.floor(now / CODE_WINDOW_MS)}`).digest();
+/** Eight digits staff can type on a tablet that has no network. Valid for one purpose, for 15 to 30 minutes. nth: 0 to 9. */
+export const recoveryCode = (secret, purpose, now = Date.now(), nth = 0) => {
+  const mac = createHmac('sha256', Buffer.from(secret, 'base64url')).update(`${purpose}:${Math.floor(now / CODE_WINDOW_MS)}${nth ? `:${nth}` : ''}`).digest();
   const number = mac.readUInt32BE(mac[31] & 0x0f) & 0x7fffffff;
   return String(number % 1e8).padStart(8, '0');
 };

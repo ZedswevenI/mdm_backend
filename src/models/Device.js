@@ -33,6 +33,8 @@ const deviceSchema = new mongoose.Schema(
     keyThumbprint: { type: String, default: null },
     enrolledWith: { type: String, default: null, select: false },
     recoverySecret: { type: String, default: null, select: false },
+    // For each purpose: the quarter of an hour and the number of the last staff code
+    staffCodes: { type: mongoose.Schema.Types.Mixed, select: false },
     commandSeq: { type: Number, default: 0 },
     policyVersion: { type: Number, default: 0 },
     policyHash: { type: String, default: null },

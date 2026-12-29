@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { start, until, wait } from './harness.js';
-import { recoveryCode, signingPublicKey } from '../src/device/crypto.js';
+import { CODE_WINDOW_MS, recoveryCode, signingPublicKey } from '../src/device/crypto.js';
 import { signerOf } from '../src/device/apk.js';
 import { simTablet } from '../scripts/dev/sim-tablet.js';
 
@@ -216,6 +216,22 @@ test('recovery codes match the tablet and are recorded', async () => {
   assert.equal((await ask('anything')).status, 422);
   assert.equal(await s.db.collection('deviceactivitylogs').countDocuments({ activityType: 'RECOVERY_CODE_CREATED', deviceId: t.deviceId }), 3);
   assert.ok(!JSON.stringify((await s.post('/api/web/devices/view', { deviceId: t.deviceId }, admin)).body).includes(t.secret));
+});
+
+test('every request gives another staff code, also when two ask at once', async () => {
+  const t = await joined();
+  const ask = () => s.post(`${V2}/recovery-code`, { deviceId: t.deviceId, purpose: 'maintenance', reason: 'Tablet stuck' }, admin);
+  // Not across the end of a quarter of an hour
+  const left = CODE_WINDOW_MS - (Date.now() % CODE_WINDOW_MS);
+  if (left < 5000) await wait(left + 100);
+  const now = Date.now();
+  const codes = (await Promise.all(Array.from({ length: 10 }, ask))).map((r) => r.body.data?.code);
+  assert.deepEqual([...codes].sort(), Array.from({ length: 10 }, (_, n) => recoveryCode(t.secret, 'maintenance', now, n)).sort());
+  assert.equal((await ask()).status, 429);
+  await s.db.collection('devices').updateOne({ deviceId: t.deviceId }, { $inc: { 'staffCodes.maintenance.window': -1 } });
+  assert.equal((await ask()).body.data.code, recoveryCode(t.secret, 'maintenance', now), 'starts again in the next quarter of an hour');
+  // The same values are in the Android test
+  assert.deepEqual([0, 1, 9].map((n) => recoveryCode(Buffer.from(Array.from({ length: 32 }, (_, i) => i)).toString('base64url'), 'exam', 1798000000000, n)), ['16996299', '94909294', '65786027']);
 });
 
 test('an existing tablet record can be given an identity and keeps its student', async () => {
