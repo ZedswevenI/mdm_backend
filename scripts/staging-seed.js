@@ -23,8 +23,7 @@ await put(PolicyGroup, { policyId: 'test-policy' }, {
   name: 'Test classroom', batches: ['test-class'], isActive: true, isdeleted: false, isDefault: false,
   commands: [
     { type: 'ENABLE_MDM_LAUNCHER', payload: {} },
-    { type: 'SET_APP_ALLOWLIST', payload: { apps: apps.map(([, packageName]) => ({ packageName, appUrl: '' })) } },
-    { type: 'SET_WEBSITES', payload: { allowed: ['ncert.nic.in', 'wikipedia.org'] } }
+    { type: 'SET_APP_ALLOWLIST', payload: { apps: apps.map(([, packageName]) => ({ packageName, appUrl: '' })) } }
   ]
 });
 console.log('Staging data ready: class "Test Class", students TEST1 to TEST3, policy "Test classroom"');

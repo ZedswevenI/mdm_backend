@@ -8,7 +8,6 @@ const schema = new mongoose.Schema(
     batches: { type: [String], required: true },
     packageName: { type: String, required: true },
     extraPackages: { type: [String], default: [] },
-    websites: { type: [String], default: [] },
     // Students may enter this many minutes before the start
     entryMinutes: { type: Number, default: 15 },
     startsAt: { type: Date, required: true },

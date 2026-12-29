@@ -77,7 +77,6 @@ const constants = {
     'ALLOW_APP_STORES',
     'SET_WALLPAPER',
     'INSTALL_APP',
-    'SET_WEBSITES',
     'SET_SCHEDULE',
     'BLOCK_SCREEN_CAPTURE',
     'ALLOW_SCREEN_CAPTURE',
@@ -99,7 +98,7 @@ const constants = {
     payload: type === 'SET_APP_ALLOWLIST' ? { apps: [] } : {}
   })),
   // Settings the dashboard's policy editor does not show yet, so saving there must not drop them
-  KEEP_ON_EDIT: ['SET_WEBSITES', 'SET_SCHEDULE', 'BLOCK_SCREEN_CAPTURE', 'ALLOW_SCREEN_CAPTURE', 'BLOCK_CAMERA', 'ALLOW_CAMERA', 'BLOCK_BLUETOOTH', 'ALLOW_BLUETOOTH', 'ENABLE_STUDENT_PIN', 'DISABLE_STUDENT_PIN'],
+  KEEP_ON_EDIT: ['SET_SCHEDULE', 'BLOCK_SCREEN_CAPTURE', 'ALLOW_SCREEN_CAPTURE', 'BLOCK_CAMERA', 'ALLOW_CAMERA', 'BLOCK_BLUETOOTH', 'ALLOW_BLUETOOTH', 'ENABLE_STUDENT_PIN', 'DISABLE_STUDENT_PIN'],
   // What tablets with an identity accept as a command, and for how many minutes. The rest is policy
   SIGNED_COMMANDS: { LOCK_SCREEN: 5, REBOOT: 5, GET_DEVICE_INFO: 60, GET_LOCATION: 60, REQUEST_SCREENSHOT: 1, CLEAR_APP_DATA: 60, RESET_STUDENT_PIN: 60, REMOVE_MDM: 1440, FACTORY_RESET: 1440 },
   // Found in older policies. DISABLE_WIFI can cut a tablet off for good; the tablet ignores the others

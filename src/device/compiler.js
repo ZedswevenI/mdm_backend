@@ -21,7 +21,6 @@ export const classroomFrom = (commands) => {
   return {
     kiosk: on('ENABLE_MDM_LAUNCHER', 'DISABLE_MDM_LAUNCHER', true),
     packages: names(allowlist?.apps ?? allowlist?.packages),
-    websites: last('SET_WEBSITES')?.allowed ?? [],
     blockCapture: on('BLOCK_SCREEN_CAPTURE', 'ALLOW_SCREEN_CAPTURE', false),
     blockCamera: on('BLOCK_CAMERA', 'ALLOW_CAMERA', false),
     blockBluetooth: on('BLOCK_BLUETOOTH', 'ALLOW_BLUETOOTH', false),
@@ -52,7 +51,6 @@ const compile = async (device) => {
       title: e.title,
       package: e.packageName,
       extraPackages: e.extraPackages,
-      websites: e.websites,
       opensAt: e.startsAt.getTime() - e.entryMinutes * 60000,
       startsAt: e.startsAt.getTime(),
       endsAt: e.endsAt.getTime(),

@@ -24,15 +24,16 @@ const at = (minutes) => new Date(Date.now() + minutes * 60000).toISOString();
 const [step, ...args] = process.argv.slice(2);
 
 const steps = {
-  /** setup <package,package> [website,website] */
-  async setup(apps = '', sites = '') {
+  /** setup <package,package> */
+  async setup(apps = '') {
     const commands = [{ type: 'SET_APP_ALLOWLIST', payload: { apps: apps.split(',').filter(Boolean).map((packageName) => ({ packageName })) } }];
-    if (sites) commands.push({ type: 'SET_WEBSITES', payload: { allowed: sites.split(',') } });
     await db.collection('policygroups').updateOne({ policyId: 'tablet-test' }, { $set: { name: 'Tablet test', batches: ['tablet-test'], isActive: true, isdeleted: false, isDefault: false, commands } }, { upsert: true });
     for (const [id, name] of [['1', 'Test Student One'], ['2', 'Test Student Two']])
       await db.collection('students').updateOne({ studentId: `tablet-test-${id}` }, { $set: { enrollmentNumber: `TT-58${id}`, name, batchId: 'tablet-test', isActive: true, tabAccessEnabled: true, isdeleted: false }, $setOnInsert: { deviceId: null } }, { upsert: true });
     return 'ready';
   },
+  /** apps <package,package>: changes the approved apps of the test class, as the dashboard would */
+  apps: (list) => post('/api/web/policy/update', { policyId: 'tablet-test', commands: [{ type: 'SET_APP_ALLOWLIST', payload: { apps: list.split(',').map((packageName) => ({ packageName, appUrl: '' })) } }] }, admin),
   code: () => post(`${V2}/enrollment/create`, { label: 'Tablet test' }, admin),
   async assign(id = '1') { return post('/api/web/students/assign-device', { studentId: `tablet-test-${id}`, deviceId: await newest() }, admin); },
   unassign: (id = '1') => post('/api/web/students/unassign-device', { studentId: `tablet-test-${id}` }, admin),

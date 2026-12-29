@@ -32,7 +32,7 @@ before(async () => {
   [admin, operator] = [await s.login('admin@test.local'), await s.login('operator@test.local')];
   await s.db.collection('policygroups').insertOne({
     policyId: 'p-1', name: 'Class', batches: ['b-1'], isActive: true, isdeleted: false, isDefault: false,
-    commands: [{ type: 'SET_APP_ALLOWLIST', payload: { apps: [{ packageName: 'com.example.learn', appUrl: '' }] } }, { type: 'SET_WEBSITES', payload: { allowed: ['ncert.nic.in'] } }, { type: 'DISABLE_MDM_LAUNCHER', payload: {} }, { type: 'ENABLE_MDM_LAUNCHER', payload: {} }]
+    commands: [{ type: 'SET_APP_ALLOWLIST', payload: { apps: [{ packageName: 'com.example.learn', appUrl: '' }] } }, { type: 'SET_SCHEDULE', payload: { timeZone: 'Asia/Kolkata', periods: [{ days: [1], start: '09:00', end: '16:00' }], afterHoursApps: [] } }, { type: 'DISABLE_MDM_LAUNCHER', payload: {} }, { type: 'ENABLE_MDM_LAUNCHER', payload: {} }]
   });
   await s.db.collection('students').insertMany(['a', 'b'].map((n) => ({ studentId: `s-${n}`, enrollmentNumber: `E-${n}`, name: `Student ${n}`, batchId: 'b-1', deviceId: null, isActive: true, tabAccessEnabled: true, isdeleted: false })));
   await s.db.collection('whitelistedapps').insertMany([
@@ -130,7 +130,7 @@ test('policy is signed, compiled from the class policy and only changes when nee
   const p = await t.policy();
   assert.ok(p.version > empty.version);
   assert.deepEqual(p.content.classroom.packages, ['com.example.learn']);
-  assert.deepEqual(p.content.classroom.websites, ['ncert.nic.in']);
+  assert.equal(p.content.classroom.websites, undefined, 'there is no browser to open them');
   assert.equal(p.content.classroom.kiosk, true);
   assert.equal(p.content.classroom.studentPin, true, 'on unless the class policy switches it off');
   assert.equal(p.content.student.name, 'Student a');
@@ -189,8 +189,8 @@ test('exams reach the right tablets and can be cancelled', async () => {
   assert.equal((await create({ packageName: 'com.example.learn' })).status, 422, 'file not checked');
   assert.equal((await create({ endsAt: iso(HOUR / 2) })).status, 422);
   assert.equal((await create({ endsAt: iso(14 * HOUR) })).status, 422);
-  assert.equal((await create({ websites: ['https://x.com/'] })).status, 422);
-  const made = await create({ websites: ['exam.example.com'], entryMinutes: 10 });
+  assert.equal((await create({ websites: ['x.com'] })).status, 422);
+  const made = await create({ entryMinutes: 10 });
   assert.equal(made.status, 201);
   assert.equal((await create({ startsAt: iso(2 * HOUR), endsAt: iso(4 * HOUR) })).status, 409, 'overlap');
   const p = await t.policy();
@@ -226,11 +226,11 @@ test('an existing tablet record can be given an identity and keeps its student',
 
 test('editing a policy in the dashboard keeps settings it does not show', async () => {
   const r = await s.post('/api/web/policy/update', { policyId: 'p-1', commands: [{ type: 'ENABLE_WIFI', payload: {} }] }, admin);
-  assert.ok(r.body.data.policy.commands.some((c) => c.type === 'SET_WEBSITES'));
+  assert.ok(r.body.data.policy.commands.some((c) => c.type === 'SET_SCHEDULE'));
   const pin = async (type) => (await s.post('/api/web/policy/update', { policyId: 'p-1', commands: [{ type, payload: {} }] }, admin)).body.data.policy.commands.map((c) => c.type).filter((c) => c.endsWith('STUDENT_PIN'));
   assert.deepEqual(await pin('DISABLE_STUDENT_PIN'), ['DISABLE_STUDENT_PIN']);
   assert.deepEqual(await pin('ENABLE_STUDENT_PIN'), ['ENABLE_STUDENT_PIN'], 'the old setting does not win');
-  assert.equal((await s.post('/api/web/policy/update', { policyId: 'p-1', commands: [{ type: 'SET_WEBSITES', payload: { allowed: ['http://bad'] } }] }, admin)).status, 422);
+  assert.equal((await s.post('/api/web/policy/update', { policyId: 'p-1', commands: [{ type: 'SET_SCHEDULE', payload: { periods: 'bad' } }] }, admin)).status, 422);
 });
 
 test('app files are only fetched from allowed hosts', async () => {

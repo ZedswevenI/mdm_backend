@@ -3,7 +3,6 @@ import { ACTIVITY_TYPES_LIST } from '../models/DeviceAcitivity.model.js';
 const text = (max, min = 1) => ({ type: 'string', minLength: min, maxLength: max });
 const object = (properties, required = Object.keys(properties)) => ({ type: 'object', additionalProperties: false, required, properties });
 const pkg = { type: 'string', maxLength: 255, pattern: '^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$' };
-const host = { type: 'string', maxLength: 253, pattern: '^([a-z0-9-]+\\.)+[a-z]{2,}$' };
 const list = (items, maxItems, minItems = 0) => ({ type: 'array', items, maxItems, minItems, uniqueItems: true });
 const int = (minimum, maximum) => ({ type: 'integer', minimum, maximum });
 const flag = { type: 'boolean' };
@@ -27,7 +26,7 @@ export const eventsSchema = object({ events: { type: 'array', minItems: 1, maxIt
 export const tokenCreateSchema = object({ label: text(100, 0), maxUses: int(1, 500), hours: int(1, 168), deviceId: text(100) }, []);
 export const recoverySchema = object({ deviceId: text(100), purpose: { enum: ['maintenance', 'exam', 'pin', 'wifi'] }, reason: text(500, 5) });
 export const examSchema = object(
-  { title: text(120, 2), batches: list(text(100), 200, 1), packageName: pkg, extraPackages: list(pkg, 10), websites: list(host, 100), entryMinutes: int(0, 120), startsAt: { type: 'string', format: 'date-time' }, endsAt: { type: 'string', format: 'date-time' }, mandatory: flag, appMayFinish: flag, minBattery: int(0, 100), blockCamera: flag, blockBluetooth: flag },
+  { title: text(120, 2), batches: list(text(100), 200, 1), packageName: pkg, extraPackages: list(pkg, 10), entryMinutes: int(0, 120), startsAt: { type: 'string', format: 'date-time' }, endsAt: { type: 'string', format: 'date-time' }, mandatory: flag, appMayFinish: flag, minBattery: int(0, 100), blockCamera: flag, blockBluetooth: flag },
   ['title', 'batches', 'packageName', 'startsAt', 'endsAt']
 );
 export const examIdSchema = object({ examId: text(100) });
@@ -36,7 +35,6 @@ export const checkAppSchema = object({ appId: text(100), acceptNewSigner: flag }
 const time = { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' };
 /** Payloads of the policy settings that only the new tablet app understands. */
 export const settingSchemas = {
-  SET_WEBSITES: object({ allowed: list(host, 500) }),
   SET_SCHEDULE: object({
     timeZone: text(60),
     periods: { type: 'array', maxItems: 30, items: object({ days: list(int(1, 7), 7, 1), start: time, end: time }) },
