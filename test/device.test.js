@@ -85,6 +85,27 @@ test('a tablet must prove its identity', async () => {
   assert.equal(await refused(url, { Authorization: `Bearer ${t.token}` }), false);
 });
 
+test('nobody can speak for a protected tablet through the old way in', async () => {
+  const t = await joined();
+  await t.connect();
+  const ws = s.base.replace('http', 'ws');
+  for (const path of [`${t.deviceId}/ws/x`, `${t.deviceId}/`, `x/ws/${t.deviceId}`, `${t.deviceId}%2Fws`]) assert.equal(await refused(`${ws}/ws/${path}`), true, path);
+  assert.equal((await s.post('/api/mob/device/verify', { deviceId: t.deviceId })).status, 410);
+  assert.equal((await s.post('/api/mob/student/verify', { deviceId: t.deviceId, enrollmentNumber: 'E-a' })).status, 410);
+  assert.equal(t.ws.readyState, 1, 'the real tablet stays connected');
+  t.ws.close();
+});
+
+test('nonsense from one phone does not keep other tablets out', async () => {
+  const t = await joined();
+  const junk = (i) => s.post('/api/v2/device/token', { deviceId: 'junk', nonce: `n${i}`, signature: 'x' });
+  const answers = [];
+  for (let i = 0; i < 320; i += 40) answers.push(...(await Promise.all(Array.from({ length: 40 }, (_, n) => junk(i + n)))));
+  assert.ok(answers.some((r) => r.status === 429));
+  await t.login();
+  assert.ok((await t.policy()).version > 0);
+});
+
 test('without the switch, old tablets are refused', async () => {
   const strict = await start({ ALLOW_LEGACY_TABLETS: 'false' });
   try {
@@ -206,6 +227,9 @@ test('an existing tablet record can be given an identity and keeps its student',
 test('editing a policy in the dashboard keeps settings it does not show', async () => {
   const r = await s.post('/api/web/policy/update', { policyId: 'p-1', commands: [{ type: 'ENABLE_WIFI', payload: {} }] }, admin);
   assert.ok(r.body.data.policy.commands.some((c) => c.type === 'SET_WEBSITES'));
+  const pin = async (type) => (await s.post('/api/web/policy/update', { policyId: 'p-1', commands: [{ type, payload: {} }] }, admin)).body.data.policy.commands.map((c) => c.type).filter((c) => c.endsWith('STUDENT_PIN'));
+  assert.deepEqual(await pin('DISABLE_STUDENT_PIN'), ['DISABLE_STUDENT_PIN']);
+  assert.deepEqual(await pin('ENABLE_STUDENT_PIN'), ['ENABLE_STUDENT_PIN'], 'the old setting does not win');
   assert.equal((await s.post('/api/web/policy/update', { policyId: 'p-1', commands: [{ type: 'SET_WEBSITES', payload: { allowed: ['http://bad'] } }] }, admin)).status, 422);
 });
 

@@ -29,11 +29,17 @@ export const deviceAuth = async (req, res, next) => {
   }
 };
 
+/** The one place that reads the tablet's id from the address, so the check and the connection can never mean different tablets. */
+export const socketId = (url) => {
+  const { pathname } = new URL(url, 'http://localhost');
+  const id = pathname.startsWith('/ws/') ? pathname.slice(4) : '';
+  return /^[A-Za-z0-9._:-]{1,100}$/.test(id) ? id : null;
+};
+
 /** Decides before the connection is accepted. Sets req.trusted for tablets that proved who they are. */
 export const authorizeSocket = async (req) => {
-  const { pathname } = new URL(req.url, 'http://localhost');
-  if (!pathname.startsWith('/ws/') || pathname.length < 5) return false;
-  const id = pathname.slice(4);
+  const id = socketId(req.url);
+  if (!id) return false;
   if (id === 'admin-monitor') return true; // checks its own token
   if (req.headers.authorization) {
     const device = await deviceFromHeader(req.headers.authorization);
@@ -45,7 +51,14 @@ export const authorizeSocket = async (req) => {
 };
 
 /** Closes the old, unauthenticated tablet API unless it is still needed for old app versions. */
-export const legacyOnly = (_req, res, next) => {
-  if (legacyAllowed()) return next();
-  res.status(410).json({ success: false, message: 'This app version is no longer supported. Update the MDM app.' });
+export const legacyOnly = async (req, res, next) => {
+  try {
+    const { deviceId } = req.body ?? {};
+    // A tablet with a key of its own never uses this API, so whoever names it here is someone else
+    const isProtected = typeof deviceId === 'string' && (await Device.exists({ deviceId, keyThumbprint: { $ne: null } }));
+    if (legacyAllowed() && !isProtected) return next();
+    res.status(410).json({ success: false, message: 'This app version is no longer supported. Update the MDM app.' });
+  } catch (err) {
+    next(err);
+  }
 };

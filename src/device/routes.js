@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { rateLimit } from 'express-rate-limit';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import validate from '../middlewares/validation.js';
 import validatetoken from '../middlewares/auth.js';
 import authorise from '../middlewares/authorise.js';
@@ -9,12 +9,15 @@ import * as staff from './staff.controller.js';
 import * as schema from './schemas.js';
 
 // Counts refused requests only: a whole school can share one address
-const limit = (max) => rateLimit({ windowMs: 15 * 60 * 1000, limit: max, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false, message: { success: false, code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' } });
+const limit = (max, more = {}) => rateLimit({ ...more, windowMs: 15 * 60 * 1000, limit: max, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false, message: { success: false, code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' } });
+
+// Per tablet: otherwise one phone on the school's Wi-Fi could use up the attempts of every tablet
+const perTablet = (req) => `${ipKeyGenerator(req.ip)}|${String(req.body?.deviceId).slice(0, 100)}`;
 
 export const deviceRoutes = Router();
-deviceRoutes.post('/enroll', limit(30), validate(schema.enrollSchema), device.enroll);
+deviceRoutes.post('/enroll', limit(300), validate(schema.enrollSchema), device.enroll);
 deviceRoutes.post('/nonce', validate(schema.nonceSchema), device.nonce);
-deviceRoutes.post('/token', limit(300), validate(schema.tokenSchema), device.token);
+deviceRoutes.post('/token', limit(60, { keyGenerator: perTablet }), validate(schema.tokenSchema), device.token);
 deviceRoutes.get('/policy', deviceAuth, device.policy);
 deviceRoutes.post('/report', deviceAuth, validate(schema.reportSchema), device.report);
 deviceRoutes.get('/commands', deviceAuth, device.commands);

@@ -11,6 +11,7 @@ import User from '../models/User.js';
 import policyCommands from './policyCommands.js';
 import { sessionIsCurrent } from './session.js';
 import { signEnvelope } from '../device/crypto.js';
+import { socketId } from '../device/auth.js';
 
 const deviceConnections = new Map();
 const screenshotCallbacks = new Map();
@@ -44,8 +45,7 @@ const setupWebSocket = (wss) => {
   wss.on('connection', async (ws, req) => {
     ws.on('pong', () => (ws.isAlive = true));
     try {
-      const { pathname } = new URL(req.url, `http://${req.headers.host}`);
-      const path = pathname.split('/ws/')[1];
+      const path = socketId(req.url);
       if (!path) {
         ws.close(1008, 'Device ID or admin-monitor required');
         return;

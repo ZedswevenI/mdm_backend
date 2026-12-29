@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createEnrollmentToken } from '../device/staff.controller.js';
 import { signerOf } from '../device/apk.js';
+import EnrollmentToken from '../models/EnrollmentToken.js';
 import constants from '../helpers/constants.js';
 import logger from '../helpers/logger.js';
 
@@ -54,8 +55,9 @@ const getQrCode = async (req, res, next) => {
         message: `Certificate read failed: ${err.message}`
       });
     }
-    // One code can set up a class: 50 tablets within 8 hours
-    const { token } = await createEnrollmentToken({ createdBy: req.user.userId, label: 'QR code', maxUses: 50, hours: 8 });
+    // One code can set up a class: 50 tablets within 2 hours. A new code withdraws the last one, in case someone photographed it
+    await EnrollmentToken.updateMany({ label: 'QR code', revokedAt: null, expiresAt: { $gt: new Date() } }, { revokedAt: new Date() });
+    const { token } = await createEnrollmentToken({ createdBy: req.user.userId, label: 'QR code', maxUses: 50, hours: 2 });
     const payload = buildPayload(serverUrl, certChecksum, token);
     const qrPng = await QRCode.toBuffer(JSON.stringify(payload), {
       errorCorrectionLevel: 'M',
