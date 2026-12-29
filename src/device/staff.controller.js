@@ -92,10 +92,11 @@ export const refreshApp = wrap(async (req, res) => {
 });
 
 export const setAppOptions = wrap(async (req, res) => {
-  const app = await WhitelistedApp.findOneAndUpdate({ appId: req.body.appId, isdeleted: false }, { clearOnUpdate: req.body.clearOnUpdate, updatedBy: req.user.userId }, { returnDocument: 'after' });
+  const { appId, ...changes } = req.body;
+  const app = await WhitelistedApp.findOneAndUpdate({ appId, isdeleted: false }, { ...changes, updatedBy: req.user.userId }, { returnDocument: 'after' });
   if (!app) return fail(res, 404, 'App not found');
   wsHandler.notifyAllSync();
-  res.json({ success: true, data: { packageName: app.packageName, clearOnUpdate: app.clearOnUpdate } });
+  res.json({ success: true, data: { packageName: app.packageName, clearOnUpdate: app.clearOnUpdate, examApp: app.examApp } });
 });
 
 /** Downloads the catalog file once and records its hash and signer. Tablets install nothing else. */

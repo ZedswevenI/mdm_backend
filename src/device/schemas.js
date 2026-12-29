@@ -31,7 +31,7 @@ export const examSchema = object(
 );
 export const examIdSchema = object({ examId: text(100) });
 export const refreshAppSchema = { anyOf: [object({ packageName: pkg, batches: list(text(100), 200, 1) }), object({ packageName: pkg, allTablets: { const: true } })] };
-export const appOptionsSchema = object({ appId: text(100), clearOnUpdate: flag });
+export const appOptionsSchema = object({ appId: text(100), clearOnUpdate: flag, examApp: flag }, ['appId']);
 export const checkAppSchema = object({ appId: text(100), acceptNewSigner: flag }, ['appId']);
 
 const time = { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' };

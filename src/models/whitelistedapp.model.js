@@ -12,6 +12,8 @@ const whitelistedAppSchema = new mongoose.Schema(
     sizeBytes: { type: Number, default: null },
     // Tablets delete the app's data once after installing a new version, so nothing old is shown
     clearOnUpdate: { type: Boolean, default: false },
+    // May switch the tablet to exam mode itself, when a student begins a paper
+    examApp: { type: Boolean, default: false },
     checkedAt: { type: Date, default: null },
     checkedBy: { type: String, default: null },
     isdeleted: { type: Boolean, default: false },

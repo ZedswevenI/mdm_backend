@@ -256,6 +256,11 @@ test('an app can be refreshed for a class or everywhere, also on tablets that we
   await refresh({ packageName: app, allTablets: true });
   assert.ok((await at(inClass)) > first, 'the newest request counts');
   assert.equal((await s.post(`${V2}/apps/options`, { appId: 'a-1', clearOnUpdate: true }, admin)).body.data.clearOnUpdate, true);
+  assert.deepEqual((await inClass.policy()).content.examApps, []);
+  const options = (await s.post(`${V2}/apps/options`, { appId: 'a-2', examApp: true }, admin)).body.data;
+  assert.deepEqual([options.examApp, options.clearOnUpdate], [true, false], 'one option does not change the other');
+  assert.deepEqual((await inClass.policy()).content.examApps, [app]);
+  assert.equal((await s.post(`${V2}/apps/options`, { appId: 'a-2', examApp: true }, operator)).status, 403);
 });
 
 test('app files are only fetched from allowed hosts', async () => {

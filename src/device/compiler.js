@@ -71,6 +71,7 @@ const compile = async (device) => {
     resetAccounts: (process.env.RESET_PROTECTION_ACCOUNTS || '').split(',').map((v) => v.trim()).filter((v) => /^\d{10,30}$/.test(v)),
     // Only checked files can be installed: the tablet compares both values
     releases: catalog.filter((a) => a.appUrl && a.sha256 && a.signerSha256).map((a) => ({ package: a.packageName, url: a.appUrl, sha256: a.sha256, signerSha256: a.signerSha256, clearOnUpdate: a.clearOnUpdate === true })),
+    examApps: catalog.filter((a) => a.examApp === true).map((a) => a.packageName),
     refreshes: refreshes.map((r) => ({ package: r._id, at: r.at.getTime() }))
   };
 };
