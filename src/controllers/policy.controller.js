@@ -92,6 +92,8 @@ const updatePolicy = async (req, res, next) => {
       });
     }
     if (commands) {
+      const given = new Set(commands.map((c) => c.type));
+      policy.commands.filter((c) => constants.KEEP_ON_EDIT.includes(c.type) && !given.has(c.type) && !given.has(c.type.replace(/^(BLOCK|ALLOW)/, (w) => (w === 'BLOCK' ? 'ALLOW' : 'BLOCK')))).forEach((c) => commands.push({ type: c.type, payload: c.payload }));
       const invalidCmds = commands.filter((c) => !constants.POLICY_COMMANDS.includes(c.type));
       if (invalidCmds.length) {
         return res.status(constants.HTTP.BAD_REQUEST).json({

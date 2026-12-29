@@ -6,6 +6,7 @@ import net from 'net';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import WebSocket from 'ws';
+import { newSigningKey } from '../src/device/crypto.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 export const PASSWORD = 'Test-password-123';
@@ -24,6 +25,8 @@ export const serverEnv = (extra = {}) => ({
   HOST: '127.0.0.1',
   JWT_SECRET: randomBytes(48).toString('base64url'),
   JWT_REFRESH_SECRET: randomBytes(48).toString('base64url'),
+  ALLOW_LEGACY_TABLETS: 'true',
+  DEVICE_SIGNING_KEY: newSigningKey(),
   EXTERNAL_API_KEY: 'test-external-key-0123456789abcdef',
   SEED_ADMIN_EMAIL: 'root@test.local',
   SEED_ADMIN_PASSWORD: PASSWORD,

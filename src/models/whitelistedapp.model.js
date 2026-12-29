@@ -7,6 +7,11 @@ const whitelistedAppSchema = new mongoose.Schema(
     appName: { type: String, required: true, trim: true },
     packageName: { type: String, required: true, trim: true, unique: true },
     appUrl: { type: String, default: '', trim: true },
+    sha256: { type: String, default: null },
+    signerSha256: { type: String, default: null },
+    sizeBytes: { type: Number, default: null },
+    checkedAt: { type: Date, default: null },
+    checkedBy: { type: String, default: null },
     isdeleted: { type: Boolean, default: false },
     createdBy: { type: String, default: null },
     updatedBy: { type: String, default: null }

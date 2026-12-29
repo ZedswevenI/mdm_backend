@@ -28,6 +28,15 @@ const deviceSchema = new mongoose.Schema(
     lockedBy: { type: String, default: null },
     isVerified: { type: Boolean, default: false },
     verifiedAt: { type: Date, default: null },
+    // Proof of identity. Empty for tablets that still run an old app version
+    publicKey: { type: String, default: null },
+    keyThumbprint: { type: String, default: null },
+    enrolledWith: { type: String, default: null, select: false },
+    recoverySecret: { type: String, default: null, select: false },
+    commandSeq: { type: Number, default: 0 },
+    policyVersion: { type: Number, default: 0 },
+    policyHash: { type: String, default: null },
+    compliance: { type: mongoose.Schema.Types.Mixed, default: null },
     releasedAt: { type: Date, default: null },
     isdeleted: { type: Boolean, default: false }
   },
@@ -35,6 +44,7 @@ const deviceSchema = new mongoose.Schema(
 );
 
 deviceSchema.index({ deviceId: 1, isdeleted: 1 });
+deviceSchema.index({ keyThumbprint: 1 }, { unique: true, partialFilterExpression: { keyThumbprint: { $type: 'string' } } });
 deviceSchema.index({ connected: 1, isdeleted: 1 });
 deviceSchema.index({ lastSeen: -1, isdeleted: 1 });
 

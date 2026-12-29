@@ -1,25 +1,47 @@
-// Pretends to be a tablet: registers, then answers every command with SUCCESS.
-// Usage: npm run dev:tablet -- [deviceId]
-import WebSocket from 'ws';
+// Pretends to be a tablet: enrols, reports its policy as applied and answers every command.
+// Usage: npm run dev:tablet -- <enrolment code>   (later runs need no code)
+import { createPrivateKey, createPublicKey } from 'crypto';
+import dotenv from 'dotenv';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { signingPublicKey } from '../../src/device/crypto.js';
+import { newDeviceKey, openEnvelope, simTablet } from './sim-tablet.js';
 
-const deviceId = process.argv[2] || 'dev-tablet-001';
+dotenv.config();
+const FILE = new URL('../../.fake-tablet.json', import.meta.url);
 // Fixed to this computer on purpose, so it can never reach a real server
-const ws = new WebSocket(`ws://127.0.0.1:${process.env.PORT || 3000}/ws/${deviceId}`);
+const base = `http://127.0.0.1:${process.env.PORT || 3000}`;
+const saved = existsSync(FILE) ? JSON.parse(readFileSync(FILE)) : null;
+const privateKey = saved && createPrivateKey(saved.key);
+const pair = saved ? { privateKey, publicKey: createPublicKey(privateKey) } : newDeviceKey();
+const key = signingPublicKey();
+const t = simTablet(base, key, pair);
 
-const send = (message) => ws.send(JSON.stringify({ deviceId, ...message }));
-const answer = (commandId, type) => {
-  console.log(`command ${type}`);
-  send({ event: 'COMMAND_RESULT', commandId, status: 'SUCCESS', message: `Simulated ${type}` });
+if (saved) t.deviceId = saved.deviceId;
+else {
+  const code = process.argv[2];
+  if (!code) throw new Error('First run: npm run dev:tablet -- <enrolment code>');
+  const r = await t.enroll(code);
+  if (r.status !== 201) throw new Error(r.body?.message);
+  writeFileSync(FILE, JSON.stringify({ deviceId: t.deviceId, key: pair.privateKey.export({ format: 'pem', type: 'pkcs8' }) }));
+}
+await t.login();
+const sync = async () => {
+  const p = await t.policy();
+  console.log(`policy ${p.version}: ${p.content.classroom.packages.length} apps, ${p.content.exams.length} exams, locked ${p.content.lock.locked}`);
+  await t.report({ version: p.version, mode: p.content.lock.locked ? 'LOCKED' : 'CLASSROOM' });
+  for (const c of await t.commands()) run(c);
 };
-
-ws.on('open', () => {
-  console.log(`${deviceId} connected`);
-  send({ event: 'REGISTER', deviceName: 'Fake tablet', manufacturer: 'Simulator', model: 'SIM-1', androidVersion: '14', sdkVersion: '34', batteryLevel: 80, mdmVersion: 'sim' });
+const run = (c) => {
+  console.log(`command ${c.type}`);
+  t.answer(c.jti);
+};
+await t.connect();
+console.log(`${t.deviceId} connected`);
+t.ws.on('message', (d) => {
+  const m = JSON.parse(d);
+  if (m.type === 'SYNC') sync().catch((e) => console.error(e.message));
+  if (m.type === 'COMMAND') run(openEnvelope(m.envelope, key));
 });
-ws.on('message', (data) => {
-  const message = JSON.parse(data.toString());
-  if (message.type === 'POLICY_PUSH') return message.payload.commands.forEach((c) => answer(c.commandId, c.type));
-  answer(message.commandId, message.type);
-});
-ws.on('close', (code, reason) => console.log(`closed ${code} ${reason}`));
-ws.on('error', (err) => console.error(err.message));
+t.ws.on('close', (c, r) => console.log(`closed ${c} ${r}`));
+await sync();
+setInterval(() => t.login(), 8 * 60000);

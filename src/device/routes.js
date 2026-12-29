@@ -1,0 +1,31 @@
+import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import validate from '../middlewares/validation.js';
+import validatetoken from '../middlewares/auth.js';
+import authorise from '../middlewares/authorise.js';
+import { deviceAuth } from './auth.js';
+import * as device from './device.controller.js';
+import * as staff from './staff.controller.js';
+import * as schema from './schemas.js';
+
+// Counts refused requests only: a whole school can share one address
+const limit = (max) => rateLimit({ windowMs: 15 * 60 * 1000, limit: max, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false, message: { success: false, code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' } });
+
+export const deviceRoutes = Router();
+deviceRoutes.post('/enroll', limit(30), validate(schema.enrollSchema), device.enroll);
+deviceRoutes.post('/nonce', validate(schema.nonceSchema), device.nonce);
+deviceRoutes.post('/token', limit(300), validate(schema.tokenSchema), device.token);
+deviceRoutes.get('/policy', deviceAuth, device.policy);
+deviceRoutes.post('/report', deviceAuth, validate(schema.reportSchema), device.report);
+deviceRoutes.get('/commands', deviceAuth, device.commands);
+deviceRoutes.post('/events', deviceAuth, validate(schema.eventsSchema), device.events);
+
+const admin = [validatetoken, authorise('super_admin', 'admin')];
+export const staffRoutes = Router();
+staffRoutes.post('/enrollment/create', ...admin, validate(schema.tokenCreateSchema), staff.createToken);
+staffRoutes.post('/enrollment/revoke-all', ...admin, staff.revokeTokens);
+staffRoutes.post('/recovery-code', ...admin, validate(schema.recoverySchema), staff.createRecoveryCode);
+staffRoutes.post('/exams/create', ...admin, validate(schema.examSchema), staff.createExam);
+staffRoutes.post('/exams/list', validatetoken, staff.listExams);
+staffRoutes.post('/exams/cancel', ...admin, validate(schema.examIdSchema), staff.cancelExam);
+staffRoutes.post('/apps/check', ...admin, validate(schema.checkAppSchema), staff.checkApp);

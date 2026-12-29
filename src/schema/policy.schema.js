@@ -1,4 +1,5 @@
 import constants from '../helpers/constants.js';
+import { settingSchemas } from '../device/schemas.js';
 
 const commandEntrySchema = {
   type: 'object',
@@ -7,7 +8,8 @@ const commandEntrySchema = {
   properties: {
     type: { type: 'string', enum: constants.POLICY_COMMANDS },
     payload: { type: 'object' }
-  }
+  },
+  allOf: Object.entries(settingSchemas).map(([type, payload]) => ({ if: { properties: { type: { const: type } } }, then: { required: ['payload'], properties: { payload } } }))
 };
 
 export const createPolicySchema = {

@@ -76,7 +76,15 @@ const constants = {
     'BLOCK_APP_STORES',
     'ALLOW_APP_STORES',
     'SET_WALLPAPER',
-    'INSTALL_APP'
+    'INSTALL_APP',
+    'SET_WEBSITES',
+    'SET_SCHEDULE',
+    'BLOCK_SCREEN_CAPTURE',
+    'ALLOW_SCREEN_CAPTURE',
+    'BLOCK_CAMERA',
+    'ALLOW_CAMERA',
+    'BLOCK_BLUETOOTH',
+    'ALLOW_BLUETOOTH'
   ],
   DEVICE_ONLY_COMMANDS: ['REMOVE_MDM', 'FACTORY_RESET', 'REBOOT', 'GET_DEVICE_INFO', 'REQUEST_SCREENSHOT', 'GET_LOCATION'],
   // Everything else needs an administrator
@@ -88,8 +96,12 @@ const constants = {
     type,
     payload: type === 'SET_APP_ALLOWLIST' ? { apps: [] } : {}
   })),
+  // Settings the dashboard's policy editor does not show yet, so saving there must not drop them
+  KEEP_ON_EDIT: ['SET_WEBSITES', 'SET_SCHEDULE', 'BLOCK_SCREEN_CAPTURE', 'ALLOW_SCREEN_CAPTURE', 'BLOCK_CAMERA', 'ALLOW_CAMERA', 'BLOCK_BLUETOOTH', 'ALLOW_BLUETOOTH'],
+  // What tablets with an identity accept as a command, and for how many minutes. The rest is policy
+  SIGNED_COMMANDS: { LOCK_SCREEN: 5, REBOOT: 5, GET_DEVICE_INFO: 60, GET_LOCATION: 60, CLEAR_APP_DATA: 60, REMOVE_MDM: 1440, FACTORY_RESET: 1440 },
   // Found in older policies. DISABLE_WIFI can cut a tablet off for good; the tablet ignores the others
-  NOT_SENT: ['DISABLE_WIFI', 'HIDE_ALL_APPS', 'SHOW_ALL_APPS', 'SET_LAUNCHER_APPS'],
+  NOT_SENT: ['SET_WEBSITES', 'SET_SCHEDULE', 'BLOCK_SCREEN_CAPTURE', 'ALLOW_SCREEN_CAPTURE', 'BLOCK_CAMERA', 'ALLOW_CAMERA', 'BLOCK_BLUETOOTH', 'ALLOW_BLUETOOTH', 'DISABLE_WIFI', 'HIDE_ALL_APPS', 'SHOW_ALL_APPS', 'SET_LAUNCHER_APPS'],
   // Android does not let an MDM app change this, so failing does not count against a policy
   MAY_FAIL: ['ENABLE_MOBILE_DATA', 'DISABLE_MOBILE_DATA'],
   // Would surprise people if delivered days later, so offline tablets miss them

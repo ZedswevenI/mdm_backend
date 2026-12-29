@@ -11,7 +11,10 @@ import dashboardRoutes from './dashboard.routes.js';
 import analyticsRoutes from './analytics.routes.js';
 import appRoutes from './app.routes.js';
 
+import { staffRoutes } from '../../device/routes.js';
+
 const router = Router();
+router.use('/v2', staffRoutes);
 
 router.use('/auth', authRoutes);
 router.use('/dashboard', dashboardRoutes);

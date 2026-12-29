@@ -11,6 +11,8 @@ import logger from './src/helpers/logger.js';
 import wsHandler from './src/helpers/wsHandler.js';
 import webRoutes from './src/routes/web/index.routes.js';
 import mobileRoutes from './src/routes/mobile/index.routes.js';
+import { deviceRoutes } from './src/device/routes.js';
+import { authorizeSocket } from './src/device/auth.js';
 import extRoutes from './src/routes/ext/index.routes.js';
 import { fileURLToPath } from 'url';
 import path from 'path';
@@ -65,19 +67,18 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use('/api/web/', webRoutes);
 app.use('/api/mob/', mobileRoutes);
 app.use('/api/ext/', extRoutes);
+app.use('/api/v2/device', deviceRoutes);
 app.get('/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
 app.use(errorHandler);
 
 const wss = new WebSocketServer({
   server,
   maxPayload: 10 * 1024 * 1024, // screenshots are the largest message
-  verifyClient: ({ req }) => {
-    try {
-      const { pathname } = new URL(req.url, `http://${req.headers.host}`);
-      return pathname.startsWith('/ws/') && pathname.length > 4;
-    } catch {
-      return false;
-    }
+  verifyClient: ({ req }, done) => {
+    authorizeSocket(req).then(
+      (ok) => done(ok, 401),
+      () => done(false, 503)
+    );
   }
 });
 

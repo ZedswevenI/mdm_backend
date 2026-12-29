@@ -84,7 +84,11 @@ const updateApp = async (req, res, next) => {
 
     if (appName !== undefined) app.appName = appName.trim();
     if (packageName !== undefined) app.packageName = packageName.trim();
-    if (appUrl !== undefined) app.appUrl = appUrl.trim();
+    if (appUrl !== undefined && appUrl.trim() !== app.appUrl) {
+      app.appUrl = appUrl.trim();
+      // Another file: tablets must not install it until it has been checked
+      app.sha256 = null;
+    }
     app.updatedBy = req.user.userId;
     await app.save();
 

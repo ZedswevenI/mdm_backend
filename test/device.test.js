@@ -1,0 +1,233 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import WebSocket from 'ws';
+import { createHash, generateKeyPairSync } from 'node:crypto';
+import { start, until, wait } from './harness.js';
+import { recoveryCode, signingPublicKey } from '../src/device/crypto.js';
+import { signerOf } from '../src/device/apk.js';
+import { simTablet } from '../scripts/dev/sim-tablet.js';
+
+let s, admin, operator, key;
+const V2 = '/api/web/v2';
+const EXAM_APP = 'com.example.exam';
+const HOUR = 3600000;
+const iso = (ms) => new Date(Date.now() + ms).toISOString();
+const code = async (more = {}) => (await s.post(`${V2}/enrollment/create`, more, admin)).body.data.token;
+const joined = async (more) => {
+  const t = simTablet(s.base, key);
+  assert.equal((await t.enroll(await code(more))).status, 201);
+  await t.login();
+  return t;
+};
+const send = (deviceId, type, payload) => s.post('/api/web/commands/send', { deviceId, type, ...(payload && { payload }) }, admin);
+const device = (deviceId) => s.db.collection('devices').findOne({ deviceId });
+const refused = (url, headers) => new Promise((resolve) => new WebSocket(url, { headers }).on('open', () => resolve(false)).on('error', () => resolve(true)));
+
+before(async () => {
+  s = await start();
+  process.env.DEVICE_SIGNING_KEY = s.env.DEVICE_SIGNING_KEY;
+  key = signingPublicKey();
+  await s.addUser('admin');
+  await s.addUser('operator');
+  [admin, operator] = [await s.login('admin@test.local'), await s.login('operator@test.local')];
+  await s.db.collection('policygroups').insertOne({
+    policyId: 'p-1', name: 'Class', batches: ['b-1'], isActive: true, isdeleted: false, isDefault: false,
+    commands: [{ type: 'SET_APP_ALLOWLIST', payload: { apps: [{ packageName: 'com.example.learn', appUrl: '' }] } }, { type: 'SET_WEBSITES', payload: { allowed: ['ncert.nic.in'] } }, { type: 'DISABLE_MDM_LAUNCHER', payload: {} }, { type: 'ENABLE_MDM_LAUNCHER', payload: {} }]
+  });
+  await s.db.collection('students').insertMany(['a', 'b'].map((n) => ({ studentId: `s-${n}`, enrollmentNumber: `E-${n}`, name: `Student ${n}`, batchId: 'b-1', deviceId: null, isActive: true, tabAccessEnabled: true, isdeleted: false })));
+  await s.db.collection('whitelistedapps').insertMany([
+    { appId: 'a-1', appName: 'Exam', packageName: EXAM_APP, appUrl: 'https://files.test/exam.apk', sha256: 'h'.repeat(43), signerSha256: 'c'.repeat(43), isdeleted: false },
+    { appId: 'a-2', appName: 'Learn', packageName: 'com.example.learn', appUrl: 'https://files.test/learn.apk', sha256: null, isdeleted: false }
+  ]);
+});
+after(() => s?.stop());
+
+test('enrolment codes work once, expire and can be withdrawn', async () => {
+  const c = await code();
+  const first = simTablet(s.base, key);
+  assert.equal((await first.enroll(c)).status, 201);
+  assert.equal((await first.enroll(c)).body.data.deviceId, first.deviceId, 'a lost answer can be fetched again');
+  assert.equal((await simTablet(s.base, key).enroll(c)).status, 410);
+  assert.equal((await simTablet(s.base, key).enroll('AAAA-BBBB-CCCC')).status, 410);
+  const old = await code();
+  await s.db.collection('enrollmenttokens').updateOne({ uses: 0 }, { $set: { expiresAt: new Date(0) } });
+  assert.equal((await simTablet(s.base, key).enroll(old)).status, 410);
+  const withdrawn = await code();
+  await s.post(`${V2}/enrollment/revoke-all`, {}, admin);
+  assert.equal((await simTablet(s.base, key).enroll(withdrawn)).status, 410);
+  assert.equal((await s.post(`${V2}/enrollment/create`, {}, operator)).status, 403);
+  const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  assert.equal((await simTablet(s.base, key, rsa).enroll(await code())).status, 422, 'only P-256 keys');
+});
+
+test('one code cannot be used twice at the same moment', async () => {
+  const c = await code();
+  const results = await Promise.all(Array.from({ length: 6 }, () => simTablet(s.base, key).enroll(c)));
+  assert.equal(results.filter((r) => r.status === 201).length, 1);
+});
+
+test('a tablet must prove its identity', async () => {
+  const t = await joined();
+  const thief = simTablet(s.base, key);
+  assert.equal((await thief.login(t.deviceId)).status, 401);
+  assert.equal((await thief.login('unknown')).status, 401);
+  const { proof } = await t.login();
+  assert.equal((await t.call('POST', '/token', proof)).status, 401, 'an answer cannot be replayed');
+  for (const p of ['/policy', '/commands']) {
+    assert.equal((await t.call('GET', p)).status, 401);
+    assert.equal((await t.call('GET', p, null, admin.Authorization.slice(7))).status, 401, 'staff tokens are not tablet tokens');
+  }
+  assert.equal((await s.post('/api/web/devices/list', {}, { Authorization: `Bearer ${t.token}` })).status, 401, 'and the reverse');
+  const url = `${s.base.replace('http', 'ws')}/ws/${t.deviceId}`;
+  assert.equal(await refused(url), true, 'no token');
+  const other = await joined();
+  assert.equal(await refused(url, { Authorization: `Bearer ${other.token}` }), true, 'token of another tablet');
+  assert.equal(await refused(url, { Authorization: `Bearer ${t.token}` }), false);
+});
+
+test('without the switch, old tablets are refused', async () => {
+  const strict = await start({ ALLOW_LEGACY_TABLETS: 'false' });
+  try {
+    assert.equal(await refused(`ws://127.0.0.1:${strict.port}/ws/some-id`), true);
+    assert.equal((await strict.post('/api/mob/student/verify', { enrollmentNumber: 'x', deviceId: 'y' })).status, 410);
+    assert.equal((await strict.post('/api/mob/device/verify', { deviceId: 'y' })).status, 410);
+  } finally {
+    await strict.stop();
+  }
+});
+
+test('policy is signed, compiled from the class policy and only changes when needed', async () => {
+  const t = await joined();
+  const empty = await t.policy();
+  assert.equal(empty.typ, 'mdm-policy');
+  assert.equal(empty.aud, t.deviceId);
+  assert.equal(empty.content.student, null);
+  assert.equal((await t.policy()).version, empty.version, 'same content, same version');
+  await t.connect();
+  await s.post('/api/web/students/assign-device', { studentId: 's-a', deviceId: t.deviceId }, admin);
+  await until(() => t.messages.some((m) => m.type === 'SYNC'));
+  const p = await t.policy();
+  assert.ok(p.version > empty.version);
+  assert.deepEqual(p.content.classroom.packages, ['com.example.learn']);
+  assert.deepEqual(p.content.classroom.websites, ['ncert.nic.in']);
+  assert.equal(p.content.classroom.kiosk, true);
+  assert.equal(p.content.student.name, 'Student a');
+  assert.deepEqual(p.content.releases, [], 'an unchecked file is never offered');
+  assert.ok(!t.messages.some((m) => m.type !== 'SYNC'), 'no loose settings are sent');
+
+  const status = async () => (await s.db.collection('devicepolicies').findOne({ deviceId: t.deviceId, isdeleted: false })).applyStatus;
+  assert.equal(await status(), 'PENDING');
+  await t.report({ version: p.version - 1 });
+  assert.equal(await status(), 'PENDING', 'a report about an old version does not count');
+  await t.report({ version: p.version, status: 'PARTIAL', controls: [{ key: 'usb.data', status: 'FAILED', reason: 'x' }] });
+  assert.equal(await status(), 'PARTIAL');
+  assert.equal((await device(t.deviceId)).compliance.controls[0].key, 'usb.data');
+
+  await s.post('/api/ext/device/lock', { deviceId: t.deviceId, lockType: 'HARD_LOCK' }, { 'x-api-key': s.env.EXTERNAL_API_KEY });
+  assert.equal((await t.policy()).content.lock.locked, true);
+  await s.post('/api/ext/device/unlock', { deviceId: t.deviceId }, { 'x-api-key': s.env.EXTERNAL_API_KEY });
+  assert.equal((await t.policy()).content.lock.locked, false);
+  await s.post('/api/web/students/unassign-device', { studentId: 's-a' }, admin);
+  const gone = await t.policy();
+  assert.equal(gone.content.student, null);
+  assert.ok(!JSON.stringify(gone).includes('Student a'));
+  t.ws.close();
+});
+
+test('commands are signed, ordered, repeated until answered and expire', async () => {
+  const t = await joined();
+  assert.equal((await send(t.deviceId, 'GET_DEVICE_INFO')).status, 503, 'offline');
+  await t.connect();
+  let open = await t.commands();
+  assert.deepEqual(open.map((c) => c.type), ['GET_DEVICE_INFO'], 'kept while offline');
+  assert.equal(open[0].typ, 'mdm-command');
+  assert.equal(open[0].aud, t.deviceId);
+  assert.equal((await t.commands()).length, 1, 'sent again until answered');
+  await send(t.deviceId, 'LOCK_SCREEN');
+  await until(() => t.messages.some((m) => m.type === 'COMMAND'));
+  open = await t.commands();
+  assert.deepEqual(open.map((c) => c.seq), [1, 2]);
+  open.forEach((c) => t.answer(c.jti));
+  await until(async () => (await t.commands()).length === 0);
+  await send(t.deviceId, 'REBOOT');
+  await s.db.collection('commandlogs').updateOne({ deviceId: t.deviceId, type: 'REBOOT' }, { $set: { expiresAt: new Date(0) } });
+  assert.equal((await t.commands()).length, 0);
+  const before = t.messages.length;
+  await send(t.deviceId, 'DISABLE_MDM_LAUNCHER');
+  await wait(200);
+  assert.ok(t.messages.slice(before).every((m) => m.type === 'SYNC'), 'settings cannot be changed by command');
+  t.ws.close();
+});
+
+test('exams reach the right tablets and can be cancelled', async () => {
+  const t = await joined();
+  await s.post('/api/web/students/assign-device', { studentId: 's-b', deviceId: t.deviceId }, admin);
+  const create = (more, who = admin) => s.post(`${V2}/exams/create`, { title: 'Maths', batches: ['b-1'], packageName: EXAM_APP, startsAt: iso(HOUR), endsAt: iso(3 * HOUR), ...more }, who);
+  assert.equal((await create({}, operator)).status, 403);
+  assert.equal((await create({ packageName: 'com.example.learn' })).status, 422, 'file not checked');
+  assert.equal((await create({ endsAt: iso(HOUR / 2) })).status, 422);
+  assert.equal((await create({ endsAt: iso(14 * HOUR) })).status, 422);
+  assert.equal((await create({ websites: ['https://x.com/'] })).status, 422);
+  const made = await create({ websites: ['exam.example.com'], entryMinutes: 10 });
+  assert.equal(made.status, 201);
+  assert.equal((await create({ startsAt: iso(2 * HOUR), endsAt: iso(4 * HOUR) })).status, 409, 'overlap');
+  const p = await t.policy();
+  const [exam] = p.content.exams;
+  assert.equal(exam.package, EXAM_APP);
+  assert.equal(exam.startsAt - exam.opensAt, 10 * 60000);
+  assert.deepEqual(p.content.releases.map((r) => r.package), [EXAM_APP]);
+  await s.post(`${V2}/exams/cancel`, { examId: exam.id }, admin);
+  assert.deepEqual((await t.policy()).content.exams, []);
+});
+
+test('recovery codes match the tablet and are recorded', async () => {
+  const t = await joined();
+  const ask = (purpose, who = admin) => s.post(`${V2}/recovery-code`, { deviceId: t.deviceId, purpose, reason: 'Tablet stuck' }, who);
+  assert.equal((await ask('exam', operator)).status, 403);
+  const r = await ask('exam');
+  assert.equal(r.body.data.code, recoveryCode(t.secret, 'exam'));
+  assert.notEqual(r.body.data.code, (await ask('maintenance')).body.data.code);
+  assert.equal(await s.db.collection('deviceactivitylogs').countDocuments({ activityType: 'RECOVERY_CODE_CREATED', deviceId: t.deviceId }), 2);
+  assert.ok(!JSON.stringify((await s.post('/api/web/devices/view', { deviceId: t.deviceId }, admin)).body).includes(t.secret));
+});
+
+test('an existing tablet record can be given an identity and keeps its student', async () => {
+  await s.db.collection('devices').insertOne({ deviceId: 'old-1', isdeleted: false });
+  await s.db.collection('students').insertOne({ studentId: 's-old', enrollmentNumber: 'E-old', name: 'Old', batchId: 'b-1', deviceId: 'old-1', isActive: true, tabAccessEnabled: true, isdeleted: false });
+  const t = await joined({ deviceId: 'old-1' });
+  assert.equal(t.deviceId, 'old-1');
+  assert.equal((await t.policy()).content.student.name, 'Old');
+  assert.equal(await refused(`${s.base.replace('http', 'ws')}/ws/old-1`), true, 'the old way in is closed for it');
+});
+
+test('editing a policy in the dashboard keeps settings it does not show', async () => {
+  const r = await s.post('/api/web/policy/update', { policyId: 'p-1', commands: [{ type: 'ENABLE_WIFI', payload: {} }] }, admin);
+  assert.ok(r.body.data.policy.commands.some((c) => c.type === 'SET_WEBSITES'));
+  assert.equal((await s.post('/api/web/policy/update', { policyId: 'p-1', commands: [{ type: 'SET_WEBSITES', payload: { allowed: ['http://bad'] } }] }, admin)).status, 422);
+});
+
+test('app files are only fetched from allowed hosts', async () => {
+  for (const appUrl of ['http://files.test/a.apk', 'https://127.0.0.1/a.apk', 'https://169.254.169.254/latest']) {
+    await s.db.collection('whitelistedapps').updateOne({ appId: 'a-2' }, { $set: { appUrl } });
+    assert.equal((await s.post(`${V2}/apps/check`, { appId: 'a-2' }, admin)).status, 422, appUrl);
+  }
+});
+
+test('the signer is read from an APK signing block', () => {
+  const cert = Buffer.from('fake certificate');
+  const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+  const u64 = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
+  const len = (b) => Buffer.concat([u32(b.length), b]);
+  const signed = Buffer.concat([len(Buffer.alloc(40)), len(len(cert)), len(Buffer.alloc(0))]);
+  const value = len(len(len(signed)));
+  const pair = (id, v) => Buffer.concat([u64(v.length + 4), u32(id), v]);
+  const pairs = Buffer.concat([pair(0x42726577, Buffer.alloc(50)), pair(0x7109871a, value)]);
+  const size = pairs.length + 24;
+  const block = Buffer.concat([u64(size), pairs, u64(size), Buffer.from('APK Sig Block 42')]);
+  const files = Buffer.alloc(100);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt32LE(files.length + block.length, 16);
+  assert.equal(signerOf(Buffer.concat([files, block, eocd])), createHash('sha256').update(cert).digest('base64url'));
+  assert.throws(() => signerOf(Buffer.alloc(500)));
+});

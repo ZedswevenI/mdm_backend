@@ -12,6 +12,9 @@ const commandLogSchema = new mongoose.Schema(
       enum: ['SENT', 'SUCCESS', 'FAILURE', 'DEVICE_OFFLINE'],
       default: 'SENT'
     },
+    // Set for tablets with an identity: they run commands in this order, once
+    seq: { type: Number, default: null },
+    expiresAt: { type: Date, default: null },
     issuedBy: { type: String, default: null },
     resultMsg: { type: String, default: '', trim: true },
     sentAt: { type: Date, default: Date.now },

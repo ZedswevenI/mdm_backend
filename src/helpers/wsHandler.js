@@ -10,6 +10,7 @@ import PendingCommand from '../models/PendingCommand.js';
 import User from '../models/User.js';
 import policyCommands from './policyCommands.js';
 import { sessionIsCurrent } from './session.js';
+import { signEnvelope } from '../device/crypto.js';
 
 const deviceConnections = new Map();
 const screenshotCallbacks = new Map();
@@ -105,6 +106,7 @@ const setupWebSocket = (wss) => {
         existing.close(1000, 'Replaced by new connection');
       }
       deviceConnections.set(deviceId, ws);
+      ws.trusted = req.trusted === true;
       // Admins are told about the connection only once we know the device is not
       // deleted; otherwise every retry of a deleted device would reach the portal.
       let announced = false;
@@ -164,6 +166,8 @@ const setupWebSocket = (wss) => {
 
 const handleDeviceMessage = async (deviceId, message) => {
   const { event } = message;
+  // Tablets with an identity use the device API for everything except answers and presence
+  if (deviceConnections.get(deviceId)?.trusted && !['COMMAND_RESULT', 'LOCATION_RESULT'].includes(event)) return;
   if (event === 'REGISTER') {
     if (await Device.exists({ deviceId, isdeleted: true })) {
       logger.warn(`[WS] REGISTER from deleted device ${deviceId} — ignored`);
@@ -352,10 +356,37 @@ const handleDeviceMessage = async (deviceId, message) => {
   logger.warn(`[WS] Unknown event from ${deviceId}: ${event}`);
 };
 
+const hasIdentity = async (deviceId) => !!(await Device.exists({ deviceId, keyThumbprint: { $ne: null } }));
+
+/** Tells a tablet that something changed. It then fetches the signed policy itself. */
+const notifySync = (deviceId) => {
+  const ws = deviceConnections.get(deviceId);
+  if (!ws?.trusted || ws.readyState !== 1) return false;
+  ws.send(JSON.stringify({ type: 'SYNC' }));
+  return true;
+};
+const notifyAllSync = () => deviceConnections.forEach((_ws, deviceId) => notifySync(deviceId));
+
+const commandEnvelope = (log) =>
+  signEnvelope('mdm-command', { aud: log.deviceId, jti: log.commandId, seq: log.seq, iat: log.sentAt.getTime(), exp: log.expiresAt.getTime(), type: log.type, args: log.payload ?? {} });
+
+const sendSignedCommand = async (deviceId, command, issuedBy) => {
+  const minutes = constants.SIGNED_COMMANDS[command.type];
+  if (!minutes) return notifySync(deviceId);
+  const { commandSeq: seq } = await Device.findOneAndUpdate({ deviceId }, { $inc: { commandSeq: 1 } }, { returnDocument: 'after' });
+  const ws = deviceConnections.get(deviceId);
+  const online = ws?.trusted && ws.readyState === 1;
+  const log = await CommandLog.create({ ...command, deviceId, issuedBy, seq, expiresAt: new Date(Date.now() + minutes * 60000), status: online ? 'SENT' : 'DEVICE_OFFLINE' });
+  // An offline tablet fetches it when it connects, if it has not expired by then
+  if (online) ws.send(JSON.stringify({ type: 'COMMAND', envelope: commandEnvelope(log) }));
+  return !!online;
+};
+
 const isHardLocked = async (deviceId) => !!(await Device.exists({ deviceId, lockStatus: 'HARD_LOCK' }));
 
 /** Sends the commands that make a tablet unusable while keeping it managed. */
 const sendHardLock = async (deviceId) => {
+  if (await hasIdentity(deviceId)) return notifySync(deviceId);
   let sent = false;
   for (const { type, payload } of constants.HARD_LOCK_COMMANDS) {
     if (await sendCommandToDevice(deviceId, { commandId: uuidv4(), type, payload })) sent = true;
@@ -380,6 +411,7 @@ const recordPolicyResult = async (deviceId, commandId, status, message) => {
 
 /** Sends a command now, or keeps it for the next connection. A newer one of the same type replaces it. */
 const sendOrQueue = async (deviceId, command, days = 30) => {
+  if (await hasIdentity(deviceId)) return notifySync(deviceId);
   await PendingCommand.updateMany({ deviceId, type: command.type, source: 'direct', status: 'PENDING' }, { status: 'EXPIRED' });
   if (await sendCommandToDevice(deviceId, command)) return true;
   await PendingCommand.create({ ...command, deviceId, source: 'direct', expiresAt: new Date(Date.now() + days * 86400000) });
@@ -387,6 +419,7 @@ const sendOrQueue = async (deviceId, command, days = 30) => {
 };
 
 const sendCommandToDevice = async (deviceId, command, issuedBy = null) => {
+  if (await hasIdentity(deviceId)) return sendSignedCommand(deviceId, command, issuedBy);
   const ws = deviceConnections.get(deviceId);
   const isOnline = ws && ws.readyState === 1;
   if (!isOnline) {
@@ -416,11 +449,15 @@ const sendCommandToDevice = async (deviceId, command, issuedBy = null) => {
 
 const broadcastCommand = async (command, expiresAt, issuedBy = null) => {
   const queue = !constants.NOT_QUEUED.includes(command.type);
-  const allDevices = await Device.find({ isdeleted: false }).select('deviceId').lean();
+  const allDevices = await Device.find({ isdeleted: false }).select('deviceId keyThumbprint').lean();
   const commandLogs = [];
   const pendingDocs = [];
   const sent = [];
-  for (const { deviceId } of allDevices) {
+  for (const { deviceId, keyThumbprint } of allDevices) {
+    if (keyThumbprint) {
+      if (await sendSignedCommand(deviceId, { ...command, commandId: `${command.commandId}_${deviceId}` }, issuedBy)) sent.push(deviceId);
+      continue;
+    }
     const ws = deviceConnections.get(deviceId);
     const isOnline = ws && ws.readyState === 1;
     const perDeviceCommandId = `${command.commandId}_${deviceId}`;
@@ -496,6 +533,10 @@ const waitForScreenshot = (commandId, deviceId, timeoutMs = 30000) => {
 
 /** Sends a saved DevicePolicy one command at a time, so the tablet answers each of them. */
 const pushPolicyToDevice = async (deviceId, policy) => {
+  if (await hasIdentity(deviceId)) {
+    await DevicePolicy.updateOne({ _id: policy._id }, { applyStatus: 'PENDING' });
+    return notifySync(deviceId);
+  }
   const online = () => deviceConnections.get(deviceId)?.readyState === 1;
   // A policy would give a locked tablet its apps back; it is sent on unlock instead
   const canSend = online() && !(await isHardLocked(deviceId));
@@ -522,6 +563,9 @@ const wsHandler = {
   sendHardLock,
   isHardLocked,
   disconnectUser,
+  notifySync,
+  notifyAllSync,
+  commandEnvelope,
   broadcastCommand,
   getConnectedDevices,
   disconnectDevice,

@@ -1,8 +1,9 @@
 import QRCode from 'qrcode';
-import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createEnrollmentToken } from '../device/staff.controller.js';
+import { signerOf } from '../device/apk.js';
 import constants from '../helpers/constants.js';
 import logger from '../helpers/logger.js';
 
@@ -10,66 +11,17 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const APK_PATH = path.join(__dirname, '../../apk/suguna-mdm.apk');
 
-const tryV2V3Cert = (apkBuffer) => {
-  const EOCD_SIG = 0x06054b50;
-  let eocdPos = -1;
-  for (let i = apkBuffer.length - 22; i >= Math.max(0, apkBuffer.length - 0xffff - 22); i--) {
-    if (apkBuffer.readUInt32LE(i) === EOCD_SIG) {
-      eocdPos = i;
-      break;
-    }
-  }
-  if (eocdPos < 0) throw new Error('Not a valid ZIP/APK');
-  const cdOffset = apkBuffer.readUInt32LE(eocdPos + 16);
-  if (cdOffset < 24) throw new Error('APK too small to contain signing block');
-  const magic = apkBuffer.slice(cdOffset - 16, cdOffset).toString('ascii');
-  if (magic !== 'APK Sig Block 42') throw new Error('APK Signing Block not found');
-  const blockSizeValue = Number(apkBuffer.readBigUInt64LE(cdOffset - 24));
-  const blockStart = cdOffset - 8 - blockSizeValue;
-  let pos = blockStart + 8;
-  const pairsEnd = cdOffset - 24;
-  while (pos < pairsEnd) {
-    const pairLen = Number(apkBuffer.readBigUInt64LE(pos));
-    pos += 8;
-    const id = apkBuffer.readUInt32LE(pos);
-    const valueStart = pos + 4;
-    pos += pairLen;
-    if (id === 0x7109871a || id === 0xf05368c0) {
-      return extractCertFromSigValue(apkBuffer, valueStart);
-    }
-  }
-  throw new Error('No V2/V3 signature found in signing block');
-};
+const getSignatureChecksum = (apkPath) => signerOf(fs.readFileSync(apkPath));
 
-const extractCertFromSigValue = (buf, start) => {
-  let pos = start;
-  pos += 4;
-  pos += 4;
-  const signedDataLen = buf.readUInt32LE(pos);
-  pos += 4;
-  const digestsLen = buf.readUInt32LE(pos);
-  pos += 4;
-  pos += digestsLen;
-  pos += 4;
-  const certLen = buf.readUInt32LE(pos);
-  pos += 4;
-  const certDer = buf.slice(pos, pos + certLen);
-  const sha256 = crypto.createHash('sha256').update(certDer).digest('base64');
-  return sha256.replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
-};
-
-// Android 11+ only accepts apps signed with scheme v2 or later, so v1 is not read
-const getSignatureChecksum = (apkPath) => tryV2V3Cert(fs.readFileSync(apkPath));
-
-const buildPayload = (serverUrl, certChecksum) => {
+const buildPayload = (serverUrl, certChecksum, token) => {
   const payload = {
     'android.app.extra.PROVISIONING_MODE': 'fully_managed_device',
     'android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME': 'com.suguna.mdm/.admin.MdmDeviceAdminReceiver',
     'android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION': `${serverUrl}/api/mob/enroll/apk`,
     'android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM': certChecksum,
+    'android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE': { enrollment_token: token },
     'android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED': true,
-    'android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED': true,
-    'android.app.extra.PROVISIONING_SKIP_ENCRYPTION': true,
+    'android.app.extra.PROVISIONING_SKIP_ENCRYPTION': false,
     'android.app.extra.PROVISIONING_SKIP_EDUCATION_SCREENS': true,
     'android.app.extra.PROVISIONING_ALLOW_OFFLINE': true
   };
@@ -101,7 +53,9 @@ const getQrCode = async (req, res, next) => {
         message: `Certificate read failed: ${err.message}`
       });
     }
-    const payload = buildPayload(serverUrl, certChecksum);
+    // One code can set up a class: 50 tablets within 8 hours
+    const { token } = await createEnrollmentToken({ createdBy: req.user.userId, label: 'QR code', maxUses: 50, hours: 8 });
+    const payload = buildPayload(serverUrl, certChecksum, token);
     const qrPng = await QRCode.toBuffer(JSON.stringify(payload), {
       errorCorrectionLevel: 'M',
       width: 500,
@@ -134,7 +88,7 @@ const getQrData = async (req, res, next) => {
     }
     return res.status(constants.HTTP.OK).json({
       success: true,
-      data: { certChecksum, payload: buildPayload(serverUrl, certChecksum) }
+      data: { certChecksum, payload: { ...buildPayload(serverUrl, certChecksum, 'only in the QR code'), 'android.app.extra.PROVISIONING_WIFI_PASSWORD': undefined } }
     });
   } catch (err) {
     next(err);
