@@ -26,6 +26,7 @@ export const classroomFrom = (commands) => {
     blockCamera: on('BLOCK_CAMERA', 'ALLOW_CAMERA', false),
     blockBluetooth: on('BLOCK_BLUETOOTH', 'ALLOW_BLUETOOTH', false),
     blockVolume: on('DISABLE_VOLUME_BUTTONS', 'ENABLE_VOLUME_BUTTONS', false),
+    studentPin: on('ENABLE_STUDENT_PIN', 'DISABLE_STUDENT_PIN', true),
     volume: last('SET_VOLUME')?.level ?? null,
     brightness: last('SET_BRIGHTNESS')?.level ?? null,
     wallpaper: last('SET_WALLPAPER')?.url ?? null,

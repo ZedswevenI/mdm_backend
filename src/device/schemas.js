@@ -25,7 +25,7 @@ export const reportSchema = object(
 );
 export const eventsSchema = object({ events: { type: 'array', minItems: 1, maxItems: 100, items: object({ type: { enum: ACTIVITY_TYPES_LIST }, at: int(0, 1e14), data: { type: 'object', maxProperties: 10 } }, ['type', 'at']) } });
 export const tokenCreateSchema = object({ label: text(100, 0), maxUses: int(1, 500), hours: int(1, 168), deviceId: text(100) }, []);
-export const recoverySchema = object({ deviceId: text(100), purpose: { enum: ['maintenance', 'exam'] }, reason: text(500, 5) });
+export const recoverySchema = object({ deviceId: text(100), purpose: { enum: ['maintenance', 'exam', 'pin'] }, reason: text(500, 5) });
 export const examSchema = object(
   { title: text(120, 2), batches: list(text(100), 200, 1), packageName: pkg, extraPackages: list(pkg, 10), websites: list(host, 100), entryMinutes: int(0, 120), startsAt: { type: 'string', format: 'date-time' }, endsAt: { type: 'string', format: 'date-time' }, mandatory: flag, appMayFinish: flag, minBattery: int(0, 100), blockCamera: flag, blockBluetooth: flag },
   ['title', 'batches', 'packageName', 'startsAt', 'endsAt']

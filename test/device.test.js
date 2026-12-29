@@ -111,6 +111,7 @@ test('policy is signed, compiled from the class policy and only changes when nee
   assert.deepEqual(p.content.classroom.packages, ['com.example.learn']);
   assert.deepEqual(p.content.classroom.websites, ['ncert.nic.in']);
   assert.equal(p.content.classroom.kiosk, true);
+  assert.equal(p.content.classroom.studentPin, true, 'on unless the class policy switches it off');
   assert.equal(p.content.student.name, 'Student a');
   assert.deepEqual(p.content.releases, [], 'an unchecked file is never offered');
   assert.ok(!t.messages.some((m) => m.type !== 'SYNC'), 'no loose settings are sent');
@@ -187,7 +188,9 @@ test('recovery codes match the tablet and are recorded', async () => {
   const r = await ask('exam');
   assert.equal(r.body.data.code, recoveryCode(t.secret, 'exam'));
   assert.notEqual(r.body.data.code, (await ask('maintenance')).body.data.code);
-  assert.equal(await s.db.collection('deviceactivitylogs').countDocuments({ activityType: 'RECOVERY_CODE_CREATED', deviceId: t.deviceId }), 2);
+  assert.equal((await ask('pin')).body.data.code, recoveryCode(t.secret, 'pin'));
+  assert.equal((await ask('anything')).status, 422);
+  assert.equal(await s.db.collection('deviceactivitylogs').countDocuments({ activityType: 'RECOVERY_CODE_CREATED', deviceId: t.deviceId }), 3);
   assert.ok(!JSON.stringify((await s.post('/api/web/devices/view', { deviceId: t.deviceId }, admin)).body).includes(t.secret));
 });
 
