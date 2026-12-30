@@ -102,10 +102,19 @@ const deviceAnalytics = async (req, res, next) => {
 };
 
 // ── POST /api/web/analytics/system ───────────────────────────────────────────
+// The history has millions of entries. Without a period only the last week is counted, and everybody who opens the dashboard within a
+// minute gets the same answer
+const WEEK_MS = 7 * 86400000;
+const KEEP_MS = 60000;
+const kept = new Map();
+
 const systemAnalytics = async (req, res, next) => {
   try {
     const { from, to } = req.body;
-    const dateFilter = buildDateFilter(from, to);
+    const key = `${from ?? ''}|${to ?? ''}`;
+    for (const [k, v] of kept) if (Date.now() - v.at > KEEP_MS) kept.delete(k);
+    if (kept.has(key)) return res.status(constants.HTTP.OK).json(kept.get(key).answer);
+    const dateFilter = from || to ? buildDateFilter(from, to) : { createdAt: { $gte: new Date(Date.now() - WEEK_MS) } };
     const connectedIds = wsHandler.getConnectedDevices();
 
     // Device stats
@@ -163,7 +172,7 @@ const systemAnalytics = async (req, res, next) => {
       createdAt: { $gte: todayStart }
     });
 
-    return res.status(constants.HTTP.OK).json({
+    const answer = {
       success: true,
       data: {
         devices: {
@@ -195,7 +204,9 @@ const systemAnalytics = async (req, res, next) => {
           securityEvents: securityEventCount
         }
       }
-    });
+    };
+    kept.set(key, { at: Date.now(), answer });
+    return res.status(constants.HTTP.OK).json(answer);
   } catch (err) {
     next(err);
   }

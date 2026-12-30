@@ -87,20 +87,20 @@ const constants = {
     'ENABLE_STUDENT_PIN',
     'DISABLE_STUDENT_PIN'
   ],
-  DEVICE_ONLY_COMMANDS: ['REMOVE_MDM', 'FACTORY_RESET', 'REBOOT', 'GET_DEVICE_INFO', 'REQUEST_SCREENSHOT', 'GET_LOCATION', 'RESET_STUDENT_PIN', 'END_EXAM'],
+  DEVICE_ONLY_COMMANDS: ['REMOVE_MDM', 'FACTORY_RESET', 'REBOOT', 'GET_DEVICE_INFO', 'REQUEST_SCREENSHOT', 'GET_LOCATION', 'RESET_STUDENT_PIN', 'END_EXAM', 'MESSAGE'],
   // Everything else needs an administrator
   OPERATOR_COMMANDS: ['LOCK_SCREEN', 'REBOOT', 'GET_DEVICE_INFO'],
   // These erase or free a tablet, so they are only possible one tablet at a time
-  NEVER_BROADCAST: ['REMOVE_MDM', 'FACTORY_RESET', 'DISABLE_MDM_LAUNCHER', 'CLEAR_APP_DATA', 'RESET_STUDENT_PIN', 'END_EXAM'],
+  NEVER_BROADCAST: ['REMOVE_MDM', 'FACTORY_RESET', 'DISABLE_MDM_LAUNCHER', 'CLEAR_APP_DATA', 'RESET_STUDENT_PIN', 'END_EXAM', 'MESSAGE'],
   // Keeps the kiosk on, empties the app list, then limits the tablet to that empty list
   HARD_LOCK_COMMANDS: ['ENABLE_MDM_LAUNCHER', 'SET_APP_ALLOWLIST', 'DISABLE_RECENT_APPS', 'DISABLE_STATUS_BAR', 'LOCK_SCREEN'].map((type) => ({
     type,
     payload: type === 'SET_APP_ALLOWLIST' ? { apps: [] } : {}
   })),
-  // Settings the dashboard's policy editor does not show yet, so saving there must not drop them
-  KEEP_ON_EDIT: ['SET_SCHEDULE', 'BLOCK_SCREEN_CAPTURE', 'ALLOW_SCREEN_CAPTURE', 'BLOCK_CAMERA', 'ALLOW_CAMERA', 'BLOCK_BLUETOOTH', 'ALLOW_BLUETOOTH', 'ENABLE_STUDENT_PIN', 'DISABLE_STUDENT_PIN'],
+  // Settings an older dashboard does not show, so saving there must not drop them
+  KEEP_ON_EDIT: ['BLOCK_SCREEN_CAPTURE', 'ALLOW_SCREEN_CAPTURE', 'BLOCK_CAMERA', 'ALLOW_CAMERA', 'BLOCK_BLUETOOTH', 'ALLOW_BLUETOOTH', 'ENABLE_STUDENT_PIN', 'DISABLE_STUDENT_PIN'],
   // What tablets with an identity accept as a command, and for how many minutes. The rest is policy
-  SIGNED_COMMANDS: { LOCK_SCREEN: 5, REBOOT: 5, GET_DEVICE_INFO: 60, GET_LOCATION: 60, REQUEST_SCREENSHOT: 1, CLEAR_APP_DATA: 60, RESET_STUDENT_PIN: 60, END_EXAM: 60, REMOVE_MDM: 1440, FACTORY_RESET: 1440 },
+  SIGNED_COMMANDS: { LOCK_SCREEN: 5, REBOOT: 5, GET_DEVICE_INFO: 60, GET_LOCATION: 60, REQUEST_SCREENSHOT: 1, CLEAR_APP_DATA: 60, RESET_STUDENT_PIN: 60, END_EXAM: 60, MESSAGE: 120, REMOVE_MDM: 1440, FACTORY_RESET: 1440 },
   // Found in older policies. DISABLE_WIFI can cut a tablet off for good; the tablet ignores the others
   NOT_SENT: ['SET_WEBSITES', 'SET_SCHEDULE', 'BLOCK_SCREEN_CAPTURE', 'ALLOW_SCREEN_CAPTURE', 'BLOCK_CAMERA', 'ALLOW_CAMERA', 'BLOCK_BLUETOOTH', 'ALLOW_BLUETOOTH', 'ENABLE_STUDENT_PIN', 'DISABLE_STUDENT_PIN', 'DISABLE_WIFI', 'HIDE_ALL_APPS', 'SHOW_ALL_APPS', 'SET_LAUNCHER_APPS'],
   // Android does not let an MDM app change this, so failing does not count against a policy

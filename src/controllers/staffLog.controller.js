@@ -3,15 +3,17 @@ import Device from '../models/Device.js';
 import Student from '../models/Student.js';
 import PolicyGroup from '../models/PolicyGroup.js';
 import User from '../models/User.js';
+import Batch from '../models/Batch.js';
 
 /** Ids mean nothing to a reader, so the current names go along with them. */
 const namesFor = async (entries) => {
   const ids = (field) => [...new Set(entries.map((e) => e.details?.[field]).filter(Boolean))];
-  const [students, policies, users, devices] = await Promise.all([
+  const [students, policies, users, devices, batches] = await Promise.all([
     Student.find({ $or: [{ studentId: { $in: ids('studentId') } }, { deviceId: { $in: ids('deviceId') } }] }).select('studentId deviceId name').lean(),
     PolicyGroup.find({ policyId: { $in: ids('policyId') } }).select('policyId name').lean(),
     User.find({ userId: { $in: ids('userId') } }).select('userId full_name').lean(),
-    Device.find({ deviceId: { $in: ids('deviceId') } }).select('deviceId deviceName').lean()
+    Device.find({ deviceId: { $in: ids('deviceId') } }).select('deviceId deviceName').lean(),
+    Batch.find({ batchId: { $in: ids('batchId') } }).select('batchId batchName').lean()
   ]);
   const names = {};
   for (const d of devices) if (d.deviceName) names[d.deviceId] = d.deviceName;
@@ -19,6 +21,7 @@ const namesFor = async (entries) => {
     names[s.studentId] = s.name;
     if (s.deviceId) names[s.deviceId] = `${names[s.deviceId] ?? 'Tablet'} (now with ${s.name})`;
   }
+  for (const b of batches) names[b.batchId] = b.batchName;
   for (const p of policies) names[p.policyId] = p.name;
   for (const u of users) names[u.userId] = u.full_name;
   return names;

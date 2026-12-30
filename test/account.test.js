@@ -89,6 +89,12 @@ test('only real, small images can be uploaded', async () => {
   const served = await fetch(`${s.base}/uploads/wallpapers/${filename}`);
   assert.equal(served.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(served.headers.get('x-powered-by'), null);
+  // Not while a policy shows it: the tablets would ask for a picture that is gone
+  await s.db.collection('policygroups').insertOne({ policyId: 'wp', name: 'Class 11', batches: [], isActive: true, isdeleted: false, commands: [{ type: 'SET_WALLPAPER', payload: { url: `https://x.test/uploads/wallpapers/${filename}` } }] });
+  const refused = await s.post('/api/web/wallpaper/delete', { filename }, admin);
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.message, /Class 11/);
+  await s.db.collection('policygroups').deleteOne({ policyId: 'wp' });
   assert.equal((await s.post('/api/web/wallpaper/delete', { filename }, admin)).status, 200);
   assert.ok(!fs.existsSync(new URL(`../uploads/wallpapers/${filename}`, import.meta.url)));
 });

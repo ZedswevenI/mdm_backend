@@ -40,6 +40,8 @@ const deviceSchema = new mongoose.Schema(
     policyHash: { type: String, default: null },
     compliance: { type: mongoose.Schema.Types.Mixed, default: null },
     releasedAt: { type: Date, default: null },
+    // The only student who may take this tablet by typing a number on it. Survives a reset, because the serial number stays. Staff can change it
+    belongsTo: { type: String, default: null },
     isdeleted: { type: Boolean, default: false }
   },
   { timestamps: true }

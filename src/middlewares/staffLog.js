@@ -33,6 +33,7 @@ export const ACTIONS = {
   '/v2/recovery-code': 'STAFF_CODE_CREATED',
   '/v2/exams/create': 'EXAM_CREATED',
   '/v2/exams/cancel': 'EXAM_CANCELLED',
+  '/v2/classes/action': 'CLASS_ACTION',
   '/v2/apps/refresh': 'APP_DATA_REFRESHED',
   '/v2/apps/options': 'APP_OPTIONS_CHANGED',
   '/v2/apps/check': 'APP_CHECKED'
@@ -40,7 +41,7 @@ export const ACTIONS = {
 
 // Only these are kept. Passwords, codes and command contents never reach the log
 const KEPT = [
-  'deviceId', 'studentId', 'policyId', 'batchId', 'userId', 'appId', 'examId', 'type', 'purpose', 'reason', 'name', 'title', 'full_name', 'email', 'role',
+  'deviceId', 'studentId', 'policyId', 'batchId', 'action', 'userId', 'appId', 'examId', 'type', 'purpose', 'reason', 'name', 'title', 'full_name', 'email', 'role',
   'isActive', 'tabAccessEnabled', 'appName', 'packageName', 'filename', 'maxUses', 'hours', 'allTablets', 'clearOnUpdate', 'examApp', 'confirmLargeChange', 'batches', 'deviceIds'
 ];
 const details = (body) => {

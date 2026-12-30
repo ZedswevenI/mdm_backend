@@ -19,7 +19,7 @@ export const reportSchema = object(
     version: int(0, 1e9), status: { enum: ['APPLIED', 'PARTIAL', 'FAILED'] }, mode: { enum: ['CLASSROOM', 'AFTER_HOURS', 'EXAM_READY', 'EXAM', 'LOCKED', 'MAINTENANCE', 'UNASSIGNED'] },
     controls: { type: 'array', maxItems: 100, items: object({ key: text(60), status: { enum: ['APPLIED', 'FAILED', 'UNSUPPORTED'] }, reason: text(200, 0) }, ['key', 'status']) },
     exam: { type: ['object', 'null'], additionalProperties: false, required: ['id', 'state'], properties: { id: text(100), state: text(30) } },
-    batteryLevel: int(0, 100), mdmVersion: text(40), androidVersion: text(20)
+    batteryLevel: int(0, 100), mdmVersion: text(40), androidVersion: text(20), serialNumber: text(100, 0)
   },
   ['version', 'status', 'mode', 'controls']
 );
@@ -30,6 +30,10 @@ export const examSchema = object(
   { title: text(120, 2), batches: list(text(100), 200, 1), packageName: pkg, extraPackages: list(pkg, 10), entryMinutes: int(0, 120), startsAt: { type: 'string', format: 'date-time' }, endsAt: { type: 'string', format: 'date-time' }, mandatory: flag, appMayFinish: flag, minBattery: int(0, 100), blockCamera: flag, blockBluetooth: flag },
   ['title', 'batches', 'packageName', 'startsAt', 'endsAt']
 );
+const moment = { type: 'string', format: 'date-time' };
+export const monitorSchema = object({ batchId: text(100) }, []);
+export const violationsSchema = object({ batchId: text(100), from: moment, to: moment }, []);
+export const classActionSchema = object({ batchId: text(100), action: { enum: ['LOCK', 'UNLOCK', 'MESSAGE', 'LOCK_SCREEN'] }, message: text(300, 0) }, ['batchId', 'action']);
 export const examIdSchema = object({ examId: text(100) });
 export const refreshAppSchema = { anyOf: [object({ packageName: pkg, batches: list(text(100), 200, 1) }), object({ packageName: pkg, allTablets: { const: true } })] };
 export const appOptionsSchema = object({ appId: text(100), clearOnUpdate: flag, examApp: flag }, ['appId']);

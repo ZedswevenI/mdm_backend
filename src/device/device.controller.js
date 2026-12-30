@@ -20,18 +20,30 @@ const fail = (res, status, code, message) => res.status(status).json({ success: 
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
 const normalise = (token) => token.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-/** The same tablet from before its reset. Its old entry leaves the list, and its student is free for the new one. The history stays. */
+const isOnline = (deviceId) => wsHandler.getConnectedDevices().includes(deviceId);
+/** Some makers leave the same number in every tablet. */
+const realSerial = (value) => {
+  const serial = value?.trim() ?? '';
+  return serial.length >= 6 && !/^(unknown|(.)\2*|0?123456789\w*)$/i.test(serial) ? serial : null;
+};
+
+/** The same tablet from before its reset. Its old entry leaves the list; the tablet still belongs to the same student. The history stays. */
 const retirePrevious = async (device) => {
-  const serialNumber = device.serialNumber?.trim();
-  if (!serialNumber || /^(unknown|0+)$/i.test(serialNumber)) return;
-  for (const old of await Device.find({ serialNumber, deviceId: { $ne: device.deviceId }, isdeleted: false, connected: { $ne: true } })) {
+  const serialNumber = realSerial(device.serialNumber);
+  if (!serialNumber) return;
+  const { deviceId, manufacturer, model } = device;
+  for (const old of await Device.find({ serialNumber, manufacturer, model, deviceId: { $ne: deviceId }, isdeleted: false }).sort({ lastSeen: 1 })) {
+    if (isOnline(old.deviceId)) continue;
     const student = await Student.findOneAndUpdate({ deviceId: old.deviceId, isdeleted: false }, { deviceId: null, deviceAssignedAt: null, updatedBy: 'set-up-again' });
     await DevicePolicy.updateMany({ deviceId: old.deviceId, isdeleted: false }, { isdeleted: true });
     await Device.updateOne({ deviceId: old.deviceId }, { isdeleted: true, connected: false });
+    const owner = student?.studentId ?? old.belongsTo;
+    // Not if somebody has the tablet already
+    if (owner && !(await Student.exists({ deviceId, isdeleted: false }))) await Device.updateOne({ deviceId }, { belongsTo: owner });
     if (student) await logActivity(old.deviceId, 'STUDENT_UNMAPPED', { studentId: student.studentId, reason: 'set-up-again' }, student.studentId, 'system');
-    await logActivity(old.deviceId, 'DEVICE_DELETED', { deletedBy: 'set-up-again', replacedBy: device.deviceId }, student?.studentId ?? null, 'system');
+    await logActivity(old.deviceId, 'DEVICE_DELETED', { deletedBy: 'set-up-again', replacedBy: deviceId }, student?.studentId ?? null, 'system');
     wsHandler.broadcastToAdmins({ event: 'DEVICE_DELETED', deviceId: old.deviceId });
-    logger.info(`[Device] ${old.deviceId} was set up again as ${device.deviceId}`);
+    logger.info(`[Device] ${old.deviceId} was set up again as ${deviceId}`);
   }
 };
 
@@ -69,8 +81,11 @@ const inUse = async (student, device) => {
   const other = await Device.findOne({ deviceId: student.deviceId, isdeleted: false });
   if (!other || other.releasedAt) return false;
   // The same tablet, set up once more
-  if (device.serialNumber && other.serialNumber === device.serialNumber) return false;
-  return other.keyThumbprint ? true : other.connected;
+  const [mine, theirs] = [realSerial(device.serialNumber), realSerial(other.serialNumber)];
+  if (mine && mine === theirs) return false;
+  // Certainly another tablet. Only the office may move a student, otherwise anybody could take over a classmate whose tablet is off
+  if (other.keyThumbprint || (mine && theirs)) return true;
+  return isOnline(other.deviceId);
 };
 
 /** A tablet without a student: somebody types an enrolment number on it, sees the name and confirms. */
@@ -81,6 +96,7 @@ export const claimStudent = wrap(async (req, res) => {
   if (await Student.exists({ deviceId, isdeleted: false })) return fail(res, 409, 'ALREADY_ASSIGNED', 'This tablet has a student already');
   const student = await Student.findOne({ enrollmentNumber: { $in: [typed, typed.toUpperCase(), typed.toLowerCase()] }, isActive: true, isdeleted: false });
   if (!student) return fail(res, 404, 'STUDENT_UNKNOWN', 'This enrolment number was not found');
+  if (device.belongsTo && device.belongsTo !== student.studentId) return fail(res, 403, 'OTHER_STUDENT', 'This tablet belongs to another student. Ask the office.');
   if (!student.tabAccessEnabled) return fail(res, 403, 'ACCESS_OFF', 'Tablet access is switched off for this student. Ask the office.');
   if (await inUse(student, device)) return fail(res, 409, 'OTHER_TABLET', 'This student has another tablet. Ask the office.');
   const { studentId, name, enrollmentNumber, deviceId: before } = student;
@@ -89,7 +105,7 @@ export const claimStudent = wrap(async (req, res) => {
   // Only if nobody was quicker
   const saved = await Student.updateOne({ studentId, deviceId: before ?? null }, { deviceId, deviceAssignedAt: new Date(), updatedBy: 'tablet' });
   if (saved.modifiedCount !== 1) return fail(res, 409, 'OTHER_TABLET', 'This student has another tablet. Ask the office.');
-  await Device.updateOne({ deviceId }, { releasedAt: null });
+  await Device.updateOne({ deviceId }, { releasedAt: null, belongsTo: studentId });
   const policy = await PolicyGroup.findOne({ isActive: true, isdeleted: false, $or: [{ batches: student.batchId }, { isDefault: true }] }).sort({ isDefault: 1 });
   if (policy) await wsHandler.pushPolicyToDevice(deviceId, await setDevicePolicy(deviceId, policy.policyId, { studentId, commands: policy.commands, appliedBy: 'tablet', applyStatus: 'PENDING' }));
   if (before) await logActivity(before, 'STUDENT_UNMAPPED', { studentId, reason: 'new-tablet' }, studentId, 'mobile');
@@ -122,10 +138,16 @@ export const policy = wrap(async (req, res) => {
 
 export const report = wrap(async (req, res) => {
   const { deviceId, policyVersion } = req.device;
-  const { version, status, mode, controls, exam = null, batteryLevel, mdmVersion, androidVersion } = req.body;
+  const { version, status, mode, controls, exam = null, batteryLevel, mdmVersion, androidVersion, serialNumber } = req.body;
   const facts = { batteryLevel, mdmVersion, androidVersion };
   Object.keys(facts).forEach((k) => facts[k] === undefined && delete facts[k]);
   await Device.updateOne({ deviceId }, { ...facts, lastSeen: new Date(), compliance: { version, status, mode, controls, exam, reportedAt: new Date() } });
+  // Tablets that could not read their serial number when they were set up
+  if (serialNumber && !req.device.serialNumber) {
+    await Device.updateOne({ deviceId }, { serialNumber });
+    req.device.serialNumber = serialNumber;
+    await retirePrevious(req.device);
+  }
   // A report about an older policy says nothing about the current one
   if (version === policyVersion) {
     const failed = controls.filter((c) => c.status === 'FAILED');

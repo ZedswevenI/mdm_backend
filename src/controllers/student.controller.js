@@ -197,6 +197,10 @@ const assignDevice = async (req, res, next) => {
         message: 'Device not found'
       });
     }
+    // One student, one tablet
+    if (student.deviceId && student.deviceId !== deviceId && (await Device.exists({ deviceId: student.deviceId, isdeleted: false }))) {
+      return res.status(constants.HTTP.CONFLICT).json({ success: false, message: 'This student already has a tablet. Unassign that one first.' });
+    }
     const existingAssignment = await Student.findOne({
       deviceId,
       studentId: { $ne: studentId },
@@ -212,7 +216,7 @@ const assignDevice = async (req, res, next) => {
     student.deviceAssignedAt = new Date();
     student.updatedBy = req.user.userId;
     await student.save();
-    await Device.updateOne({ deviceId }, { releasedAt: null });
+    await Device.updateOne({ deviceId }, { releasedAt: null, belongsTo: studentId });
     const policy = await PolicyGroup.findOne({
       isActive: true,
       isdeleted: false,
@@ -330,6 +334,7 @@ const unassignDevice = async (req, res, next) => {
     student.deviceAssignedAt = null;
     student.updatedBy = req.user.userId;
     await student.save();
+    await Device.updateOne({ deviceId: previousDeviceId }, { belongsTo: null });
     // That lock was about this student, not about the tablet
     const device = await Device.findOne({ deviceId: previousDeviceId, lockedBy: ACCESS_LOCK, isdeleted: false });
     if (device) await unlock(device);

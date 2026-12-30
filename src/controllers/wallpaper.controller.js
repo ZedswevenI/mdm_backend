@@ -3,6 +3,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import constants from '../helpers/constants.js';
 import logger from '../helpers/logger.js';
+import PolicyGroup from '../models/PolicyGroup.js';
 
 import { UPLOADS } from '../config/uploads.js';
 
@@ -101,6 +102,15 @@ const deleteWallpaper = async (req, res, next) => {
       return res.status(constants.HTTP.NOT_FOUND).json({
         success: false,
         message: 'Wallpaper file not found'
+      });
+    }
+
+    const policies = await PolicyGroup.find({ isdeleted: false, 'commands.type': 'SET_WALLPAPER' }).select('name commands').lean();
+    const users = policies.filter((p) => p.commands.some((c) => c.type === 'SET_WALLPAPER' && String(c.payload?.url).endsWith(`/${safeName}`)));
+    if (users.length) {
+      return res.status(constants.HTTP.CONFLICT).json({
+        success: false,
+        message: `Still used by: ${users.map((p) => p.name).join(', ')}. Choose another wallpaper there first.`
       });
     }
 

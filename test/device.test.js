@@ -244,8 +244,11 @@ test('an existing tablet record can be given an identity and keeps its student',
 });
 
 test('editing a policy in the dashboard keeps settings it does not show', async () => {
-  const r = await s.post('/api/web/policy/update', { policyId: 'p-1', commands: [{ type: 'ENABLE_WIFI', payload: {} }] }, admin);
-  assert.ok(r.body.data.policy.commands.some((c) => c.type === 'SET_SCHEDULE'));
+  const edit = async (commands) => (await s.post('/api/web/policy/update', { policyId: 'p-1', commands }, admin)).body.data.policy.commands.map((c) => c.type);
+  await edit([{ type: 'BLOCK_CAMERA', payload: {} }]);
+  const after = await edit([{ type: 'ENABLE_WIFI', payload: {} }]);
+  assert.ok(after.includes('BLOCK_CAMERA'));
+  assert.ok(!after.includes('SET_SCHEDULE'), 'school hours are on the form, so leaving them out switches them off');
   const pin = async (type) => (await s.post('/api/web/policy/update', { policyId: 'p-1', commands: [{ type, payload: {} }] }, admin)).body.data.policy.commands.map((c) => c.type).filter((c) => c.endsWith('STUDENT_PIN'));
   assert.deepEqual(await pin('DISABLE_STUDENT_PIN'), ['DISABLE_STUDENT_PIN']);
   assert.deepEqual(await pin('ENABLE_STUDENT_PIN'), ['ENABLE_STUDENT_PIN'], 'the old setting does not win');

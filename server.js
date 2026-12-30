@@ -16,6 +16,8 @@ import { deviceRoutes } from './src/device/routes.js';
 import { authorizeSocket } from './src/device/auth.js';
 import extRoutes from './src/routes/ext/index.routes.js';
 import mongoose from 'mongoose';
+import Device from './src/models/Device.js';
+import { startHistoryCleanup } from './src/helpers/historyCleanup.js';
 
 dotenv.config();
 checkConfig();
@@ -104,14 +106,20 @@ process.on('uncaughtException', (err) => {
 });
 
 // Sent before a new version starts: finish requests, then let tablets reconnect by themselves
-process.on('SIGTERM', () => {
+const stop = () => {
   logger.info('[Process] Stopping');
   server.close(() => mongoose.disconnect().finally(() => process.exit(0)));
   wss.clients.forEach((ws) => ws.close(1001, 'Server restarting'));
   setTimeout(() => process.exit(0), 10000).unref();
-});
+};
+// pm2 sends SIGINT, other hosts SIGTERM
+process.once('SIGTERM', stop);
+process.once('SIGINT', stop);
 
-connectDB().then(() => {
+connectDB().then(async () => {
+  // Nobody is connected yet, whatever was written before the last stop
+  await Device.updateMany({ connected: true }, { connected: false });
+  startHistoryCleanup();
   server.listen(PORT, HOST, () => {
     logger.info(`Z7i MDM Backend running on http://${HOST}:${PORT}`);
     logger.info(`WebSocket endpoint : ws://${HOST}:${PORT}/ws/:deviceId`);
