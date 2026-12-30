@@ -51,6 +51,11 @@ test('nobody can take over a student whose tablet is in use', async () => {
   for (const confirm of [false, true]) assert.equal((await ask(other, 'TT-2', confirm)).body.code, 'OTHER_TABLET');
   assert.equal((await student('TT-2')).deviceId, mine.deviceId);
   const again = await tablet('SER-A');
+  const before = await s.db.collection('devices').findOne({ deviceId: mine.deviceId });
+  assert.equal(before.isdeleted, true, 'the entry from before the reset leaves the list');
+  assert.equal((await student('TT-2')).deviceId, null);
+  assert.equal((await s.db.collection('devices').findOne({ deviceId: other.deviceId })).isdeleted, false);
+  assert.notEqual((await mine.login()).status, 200);
   assert.equal((await ask(again, 'TT-2', true)).status, 200, 'the same tablet after a reset');
   assert.equal((await student('TT-2')).deviceId, again.deviceId);
 });
@@ -63,6 +68,15 @@ test('a student moves from an old tablet, unless that one is online', async () =
   assert.equal((await ask(t, 'TT-3', true)).body.code, 'OTHER_TABLET');
   assert.equal((await ask(t, 'TT-4', true)).status, 200);
   assert.equal((await student('TT-4')).deviceId, t.deviceId);
+});
+
+test('only an entry that is offline and has a real serial number is replaced', async () => {
+  await s.db.collection('devices').insertMany([['on', 'SER-X', true], ['off', 'SER-X', false], ['none', '', false], ['odd', 'unknown', false]].map(([deviceId, serialNumber, connected]) => ({ deviceId, serialNumber, connected, isdeleted: false })));
+  await tablet('SER-X');
+  await tablet('unknown');
+  await tablet();
+  const left = await s.db.collection('devices').find({ deviceId: { $in: ['on', 'off', 'none', 'odd'] }, isdeleted: false }).toArray();
+  assert.deepEqual(left.map((d) => d.deviceId).sort(), ['none', 'odd', 'on']);
 });
 
 test('blocked, unknown and simultaneous requests', async () => {

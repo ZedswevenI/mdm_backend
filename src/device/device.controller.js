@@ -20,6 +20,21 @@ const fail = (res, status, code, message) => res.status(status).json({ success: 
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
 const normalise = (token) => token.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+/** The same tablet from before its reset. Its old entry leaves the list, and its student is free for the new one. The history stays. */
+const retirePrevious = async (device) => {
+  const serialNumber = device.serialNumber?.trim();
+  if (!serialNumber || /^(unknown|0+)$/i.test(serialNumber)) return;
+  for (const old of await Device.find({ serialNumber, deviceId: { $ne: device.deviceId }, isdeleted: false, connected: { $ne: true } })) {
+    const student = await Student.findOneAndUpdate({ deviceId: old.deviceId, isdeleted: false }, { deviceId: null, deviceAssignedAt: null, updatedBy: 'set-up-again' });
+    await DevicePolicy.updateMany({ deviceId: old.deviceId, isdeleted: false }, { isdeleted: true });
+    await Device.updateOne({ deviceId: old.deviceId }, { isdeleted: true, connected: false });
+    if (student) await logActivity(old.deviceId, 'STUDENT_UNMAPPED', { studentId: student.studentId, reason: 'set-up-again' }, student.studentId, 'system');
+    await logActivity(old.deviceId, 'DEVICE_DELETED', { deletedBy: 'set-up-again', replacedBy: device.deviceId }, student?.studentId ?? null, 'system');
+    wsHandler.broadcastToAdmins({ event: 'DEVICE_DELETED', deviceId: old.deviceId });
+    logger.info(`[Device] ${old.deviceId} was set up again as ${device.deviceId}`);
+  }
+};
+
 export const enroll = wrap(async (req, res) => {
   const { token, publicKey, signature, hardware, agentVersion } = req.body;
   if (!parseDeviceKey(publicKey) || !verifyDeviceSignature(publicKey, `enroll:${token}`, signature)) return fail(res, 422, 'KEY_INVALID', 'Invalid device key');
@@ -42,6 +57,7 @@ export const enroll = wrap(async (req, res) => {
     wsHandler.disconnectDevice(deviceId, 'Enrolled again');
     await logActivity(deviceId, 'DEVICE_REGISTERED', { model: hardware.model, enrolledBy: used.createdBy }, null, 'mobile');
     logger.info(`[Device] Enrolled ${deviceId} (${hardware.model})`);
+    await retirePrevious(device);
   }
   const { envelope } = await signedPolicy(device);
   res.status(201).json({ success: true, data: { deviceId: device.deviceId, recoverySecret: device.recoverySecret, policy: envelope, serverTime: Date.now() } });
