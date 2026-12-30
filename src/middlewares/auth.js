@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import constants from '../helpers/constants.js';
 import { sessionIsCurrent } from '../helpers/session.js';
+import { setupMissing } from '../helpers/secondStep.js';
 import logger from '../helpers/logger.js';
 
 const validatetoken = async (req, res, next) => {
@@ -32,6 +33,10 @@ const validatetoken = async (req, res, next) => {
     }
 
     req.user = user;
+    // An administrator without the second login step can only set it up
+    if (setupMissing(user) && req.baseUrl !== '/api/web/auth') {
+      return res.status(constants.HTTP.FORBIDDEN).json({ success: false, code: 'MFA_SETUP_REQUIRED', message: 'Set up login codes under Settings first' });
+    }
     next();
   } catch (err) {
     logger.warn(`[Auth] Token validation failed: ${err.message}`);

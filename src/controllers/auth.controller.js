@@ -3,26 +3,14 @@ import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import constants from '../helpers/constants.js';
 import { sessionIsCurrent } from '../helpers/session.js';
+import { generateTokens } from '../helpers/tokens.js';
+import { checkCode, setupMissing } from '../helpers/secondStep.js';
 import wsHandler from '../helpers/wsHandler.js';
 import logger from '../helpers/logger.js';
 
-const generateTokens = (user) => {
-  const payload = {
-    userId: user.userId,
-    role: user.role
-  };
-  const accessToken = jwt.sign(payload, process.env.JWT_SECRET, {
-    expiresIn: constants.JWT_ACCESS_EXPIRY
-  });
-  const refreshToken = jwt.sign(payload, process.env.JWT_REFRESH_SECRET, {
-    expiresIn: constants.JWT_REFRESH_EXPIRY
-  });
-  return { accessToken, refreshToken };
-};
-
 const login = async (req, res, next) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, code } = req.body;
 
     const user = await User.findOne({ email, isdeleted: false });
     if (!user) {
@@ -31,6 +19,8 @@ const login = async (req, res, next) => {
         message: 'Invalid email or password'
       });
     }
+    // For the staff log
+    req.user = user;
     if (!user.isActive) {
       return res.status(constants.HTTP.FORBIDDEN).json({
         success: false,
@@ -39,10 +29,23 @@ const login = async (req, res, next) => {
     }
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
+      res.locals.loginDetails = { reason: 'wrong password' };
       return res.status(constants.HTTP.UNAUTHORIZED).json({
         success: false,
         message: 'Invalid email or password'
       });
+    }
+
+    if (user.mfaEnabledAt) {
+      if (!code) {
+        res.locals.unfinished = true;
+        return res.status(constants.HTTP.OK).json({ success: true, message: 'Enter the code from your phone', data: { codeNeeded: true } });
+      }
+      const result = await checkCode(user.userId, code);
+      if (result !== 'ok') {
+        res.locals.loginDetails = { reason: result === 'blocked' ? 'too many wrong codes' : 'wrong login code' };
+        return res.status(result === 'blocked' ? 429 : constants.HTTP.UNAUTHORIZED).json({ success: false, message: result === 'blocked' ? 'Too many wrong codes. Try again in 15 minutes.' : 'That code is not right' });
+      }
     }
 
     await User.findByIdAndUpdate(user._id, { lastLoginAt: new Date() });
@@ -66,7 +69,8 @@ const login = async (req, res, next) => {
           full_name: user.full_name,
           email: user.email,
           role: user.role
-        }
+        },
+        codeSetupNeeded: setupMissing(user)
       }
     });
   } catch (err) {

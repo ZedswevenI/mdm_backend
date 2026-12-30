@@ -11,4 +11,15 @@ const loginLimit = rateLimit({
   message: { success: false, message: 'Too many failed logins. Try again in 15 minutes.' }
 });
 
+/** The same for passwords and codes entered while signed in. */
+export const codeLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user.userId,
+  message: { success: false, message: 'Too many failed tries. Try again in 15 minutes.' }
+});
+
 export default loginLimit;

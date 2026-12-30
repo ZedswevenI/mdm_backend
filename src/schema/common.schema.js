@@ -20,5 +20,6 @@ export const activitySummarySchema = object({ deviceId: id, from: date, to: date
 export const activeFilterSchema = object({ isActive: { type: 'boolean' } });
 export const batchIdSchema = object({ batchId: id }, ['batchId']);
 export const listUsersSchema = object({ role: { type: 'string', enum: ['super_admin', 'admin', 'operator'] }, isActive: { type: 'boolean' } });
+export const staffLogSchema = object({ userId: id, action: id, result: { type: 'string', enum: ['done', 'refused', 'failed'] }, from: { type: 'string', format: 'date-time' }, to: { type: 'string', format: 'date-time' }, page: { type: 'integer', minimum: 1, maximum: 100000 }, limit: { type: 'integer', minimum: 1, maximum: 200 } });
 export const unmappedBatchesSchema = object({ policyId: id });
 export const deleteWallpaperSchema = object({ filename: id }, ['filename']);

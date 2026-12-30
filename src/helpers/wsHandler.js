@@ -9,6 +9,7 @@ import logActivity from './activityLogger.js';
 import PendingCommand from '../models/PendingCommand.js';
 import User from '../models/User.js';
 import policyCommands from './policyCommands.js';
+import { setupMissing } from './secondStep.js';
 import { sessionIsCurrent } from './session.js';
 import { signEnvelope } from '../device/crypto.js';
 import { socketId } from '../device/auth.js';
@@ -65,7 +66,7 @@ const setupWebSocket = (wss) => {
           return;
         }
         const user = await User.findOne({ userId: decoded.userId, isActive: true, isdeleted: false });
-        if (!user || !sessionIsCurrent(decoded, user)) {
+        if (!user || !sessionIsCurrent(decoded, user) || setupMissing(user)) {
           ws.close(1008, 'Invalid token');
           return;
         }

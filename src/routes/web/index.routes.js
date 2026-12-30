@@ -11,9 +11,16 @@ import dashboardRoutes from './dashboard.routes.js';
 import analyticsRoutes from './analytics.routes.js';
 import appRoutes from './app.routes.js';
 
+import staffLog from '../../middlewares/staffLog.js';
+import validatetoken from '../../middlewares/auth.js';
+import authorise from '../../middlewares/authorise.js';
+import validate from '../../middlewares/validation.js';
+import { staffLogSchema } from '../../schema/common.schema.js';
+import staffLogController from '../../controllers/staffLog.controller.js';
 import { staffRoutes } from '../../device/routes.js';
 
 const router = Router();
+router.use(staffLog);
 router.use('/v2', staffRoutes);
 
 router.use('/auth', authRoutes);
@@ -27,6 +34,7 @@ router.use('/policy', policyRoutes);
 router.use('/wallpaper', wallpaperRoutes);
 router.use('/analytics', analyticsRoutes);
 router.use('/apps', appRoutes);
+router.post('/staff-log/list', validatetoken, authorise('super_admin', 'admin'), validate(staffLogSchema), staffLogController.list);
 
 router.use('/', (req, res) => res.json({ message: 'Z7i MDM — Web API v2' }));
 

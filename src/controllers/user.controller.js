@@ -142,7 +142,24 @@ const toggleUser = async (req, res, next) => {
   }
 };
 
+/** For somebody who has lost the phone. They sign in with the password and set up the new one. */
+const resetMfa = async (req, res, next) => {
+  try {
+    const { userId } = req.body;
+    const user = await User.findOne({ userId, isdeleted: false });
+    if (!user) return res.status(constants.HTTP.NOT_FOUND).json({ success: false, message: constants.MESSAGES.NOT_FOUND });
+    if (forbidden(req, res, user.role)) return;
+    if (userId === req.user.userId) return res.status(constants.HTTP.BAD_REQUEST).json({ success: false, message: 'Change your own login codes under Settings' });
+    await User.updateOne({ userId }, { $set: { mfaEnabledAt: null, updatedBy: req.user.userId }, $unset: { mfa: 1 } });
+    logger.info(`[User] Login codes reset: ${user.email} by ${req.user.email}`);
+    return res.json({ success: true, message: 'Login codes reset' });
+  } catch (err) {
+    next(err);
+  }
+};
+
 export default {
+  resetMfa,
   createUser,
   listUsers,
   viewUser,

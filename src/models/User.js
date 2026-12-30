@@ -31,7 +31,10 @@ const userSchema = new mongoose.Schema(
     createdBy: { type: String, default: null },
     updatedBy: { type: String, default: null },
     passwordChangedAt: { type: Date, default: null },
-    lastLoginAt: { type: Date, default: null }
+    lastLoginAt: { type: Date, default: null },
+    mfaEnabledAt: { type: Date, default: null },
+    // Secret, spare codes and failed tries of the second login step. Never part of a normal query
+    mfa: { type: mongoose.Schema.Types.Mixed, select: false }
   },
   { timestamps: true }
 );

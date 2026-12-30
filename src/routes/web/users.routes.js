@@ -12,6 +12,7 @@ routes.post('/create', validatetoken, authorise('super_admin', 'admin'), validat
 routes.post('/list',   validatetoken, authorise('super_admin', 'admin'), validate(listUsersSchema), userController.listUsers);
 routes.post('/view',   validatetoken, authorise('super_admin', 'admin'), validate(viewUserSchema),   userController.viewUser);
 routes.post('/update', validatetoken, authorise('super_admin', 'admin'), validate(updateUserSchema), userController.updateUser);
+routes.post('/reset-mfa', validatetoken, authorise('super_admin', 'admin'), validate(viewUserSchema), userController.resetMfa);
 routes.post('/toggle', validatetoken, authorise('super_admin', 'admin'), validate(toggleUserSchema), userController.toggleUser);
 
 routes.use('/', (req, res) => res.json({ message: 'Inside User routes' }));

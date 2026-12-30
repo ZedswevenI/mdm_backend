@@ -31,6 +31,7 @@ export const serverEnv = (extra = {}) => ({
   SEED_ADMIN_EMAIL: 'root@test.local',
   SEED_ADMIN_PASSWORD: PASSWORD,
   SERVER_PUBLIC_URL: 'http://127.0.0.1',
+  APK_PATH: 'no-apk-in-tests.apk',
   WIFI_SSID: '',
   IMS_API_URL: 'http://127.0.0.1:9',
   LOG_LEVEL: 'info',
