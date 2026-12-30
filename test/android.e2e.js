@@ -11,7 +11,7 @@ const admin = await s.login('admin@test.local');
 const KEY = { 'x-api-key': s.env.EXTERNAL_API_KEY };
 const V2 = '/api/web/v2';
 await s.db.collection('policygroups').insertOne({ policyId: 'p', name: 'Class', batches: ['b'], isActive: true, isdeleted: false, isDefault: false, commands: [{ type: 'SET_APP_ALLOWLIST', payload: { apps: [{ packageName: 'com.example.learn' }] } }] });
-await s.db.collection('students').insertOne({ studentId: 's', enrollmentNumber: 'E1', name: 'Asha', batchId: 'b', deviceId: null, isActive: true, tabAccessEnabled: true, isdeleted: false });
+await s.db.collection('students').insertOne({ studentId: 's', enrollmentNumber: '260101', name: 'Asha', batchId: 'b', deviceId: null, isActive: true, tabAccessEnabled: true, isdeleted: false });
 await s.db.collection('whitelistedapps').insertOne({ appId: 'x', appName: 'Exam', packageName: 'com.example.exam', appUrl: 'https://files.invalid/exam.apk', sha256: null, signerSha256: 'c', isdeleted: false });
 const ok = (r) => { if (r.status >= 300) throw new Error(`${r.status} ${JSON.stringify(r.body)}`); return r.body.data ?? {}; };
 let examId;
