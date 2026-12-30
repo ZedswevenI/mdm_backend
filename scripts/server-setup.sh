@@ -11,6 +11,8 @@ PORT=${PORT:-3001}
 OLD_HEALTH=${OLD_HEALTH:-http://127.0.0.1:3000/health}
 REPO=${REPO:-https://github.com/ZedswevenI/mdm_backend.git}
 SITES=${SITES:-/etc/nginx}
+# The secret key the tablet app was built for. Without this file a new one is created, and the app has to be built for it
+KEY_FILE=${KEY_FILE:-/root/newmdm-signing.key}
 
 say() { printf '\n== %s\n' "$*"; }
 stop() { printf '\nSTOPPED: %s\nThe old MDM was not changed.\n' "$*" >&2; exit 1; }
@@ -48,8 +50,14 @@ cd "$DIR"
 npm ci --omit=dev --no-audit --no-fund --silent
 
 say "4 of 7  Creating the keys"
-SIGNING=$(node -e "import('./src/device/crypto.js').then((m) => console.log(m.newSigningKey()))")
-[ -n "$SIGNING" ] || stop "The signing key could not be created."
+if [ -f "$KEY_FILE" ]; then
+  SIGNING=$(tr -d '\r\n ' < "$KEY_FILE")
+  DEVICE_SIGNING_KEY=$SIGNING node -e "import('./src/device/crypto.js').then((m) => m.signingPublicKey()).catch(() => process.exit(1))" || { cd /; rm -rf "$DIR"; stop "$KEY_FILE is not a valid key. Copy it again."; }
+  echo "Using the key the tablet app was built for."
+else
+  SIGNING=$(node -e "import('./src/device/crypto.js').then((m) => console.log(m.newSigningKey()))")
+  [ -n "$SIGNING" ] || stop "The signing key could not be created."
+fi
 (
   umask 077
   cat > .env <<SETTINGS
@@ -116,7 +124,7 @@ say "Result"
 healthy "$OLD_HEALTH" && echo "Old MDM:  working, unchanged" || echo "Old MDM:  NOT ANSWERING - look at this first"
 healthy "https://$API/health" && echo "New MDM:  working at https://$API" || echo "New MDM:  running, but https://$API does not answer yet"
 echo
-echo "Public key for the tablet app (not a secret, please send it to me):"
+echo "Public key for the tablet app (not a secret):"
 node scripts/device-key.js | tail -1
 echo
 echo "IMPORTANT: keep a safe copy of $DIR/.env. Without its DEVICE_SIGNING_KEY every tablet has to be set up again."
