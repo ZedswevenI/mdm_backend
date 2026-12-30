@@ -2,6 +2,8 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import WebSocket from 'ws';
 import { PASSWORD, start, until } from './harness.js';
 
@@ -71,6 +73,23 @@ test('student sync refuses an empty or much smaller list', async () => {
   list = full;
   await sync();
   assert.equal(await active(), 40, 'returning students are active again');
+});
+
+test('the standard wallpaper is on every server, whatever folder it uses', async () => {
+  const uploads = fs.mkdtempSync(path.join(os.tmpdir(), 'mdm-pictures-'));
+  const other = await start({ UPLOADS_PATH: uploads });
+  try {
+    await other.addUser('admin');
+    const list = async () => (await other.post('/api/web/wallpaper/list', {}, await other.login('admin@test.local'))).body.data.wallpapers;
+    const [picture, ...more] = await until(async () => ((await list()).length ? list() : null));
+    assert.equal(more.length, 0, 'only this one');
+    const r = await fetch(`${other.base}/uploads/wallpapers/${picture.filename}`);
+    assert.equal(r.status, 200);
+    assert.equal((await r.arrayBuffer()).byteLength, 66156);
+  } finally {
+    await other.stop();
+    fs.rmSync(uploads, { recursive: true, force: true });
+  }
 });
 
 test('only real, small images can be uploaded', async () => {

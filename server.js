@@ -6,7 +6,7 @@ import cookieParser from 'cookie-parser';
 import { WebSocketServer } from 'ws';
 import connectDB from './src/config/connect.js';
 import checkConfig from './src/config/check.js';
-import { UPLOADS } from './src/config/uploads.js';
+import { UPLOADS, addStandardWallpaper } from './src/config/uploads.js';
 import errorHandler from './src/middlewares/errorHandler.js';
 import logger from './src/helpers/logger.js';
 import wsHandler from './src/helpers/wsHandler.js';
@@ -120,6 +120,11 @@ connectDB().then(async () => {
   // Nobody is connected yet, whatever was written before the last stop
   await Device.updateMany({ connected: true }, { connected: false });
   startHistoryCleanup();
+  try {
+    if (addStandardWallpaper()) logger.info('[Wallpaper] Standard wallpaper added');
+  } catch (err) {
+    logger.error(`[Wallpaper] Standard wallpaper not added: ${err.message}`);
+  }
   server.listen(PORT, HOST, () => {
     logger.info(`Z7i MDM Backend running on http://${HOST}:${PORT}`);
     logger.info(`WebSocket endpoint : ws://${HOST}:${PORT}/ws/:deviceId`);
