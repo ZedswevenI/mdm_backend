@@ -22,6 +22,8 @@ deviceRoutes.get('/policy', deviceAuth, device.policy);
 deviceRoutes.post('/report', deviceAuth, validate(schema.reportSchema), device.report);
 deviceRoutes.get('/commands', deviceAuth, device.commands);
 deviceRoutes.post('/events', deviceAuth, validate(schema.eventsSchema), device.events);
+// Every request counts here, because each one can reveal a name
+deviceRoutes.post('/student', deviceAuth, limit(20, { keyGenerator: (req) => req.device.deviceId, skipSuccessfulRequests: false }), validate(schema.studentSchema), device.claimStudent);
 
 const admin = [validatetoken, authorise('super_admin', 'admin')];
 export const staffRoutes = Router();

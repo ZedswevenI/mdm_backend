@@ -11,6 +11,7 @@ export const enrollSchema = object({
   token: text(40, 8), publicKey: text(300), signature: text(300), agentVersion: text(40),
   hardware: object({ deviceName: text(100), manufacturer: text(100), model: text(100), androidVersion: text(20), sdkVersion: text(10), serialNumber: text(100, 0) }, ['manufacturer', 'model', 'androidVersion', 'sdkVersion'])
 });
+export const studentSchema = object({ enrollmentNumber: text(60), confirm: flag }, ['enrollmentNumber']);
 export const nonceSchema = object({ deviceId: text(100) });
 export const tokenSchema = object({ deviceId: text(100), nonce: text(100), signature: text(300) });
 export const reportSchema = object(

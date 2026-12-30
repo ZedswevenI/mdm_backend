@@ -12,6 +12,8 @@ import { randomUUID } from 'crypto';
 import { issueDeviceToken, TOKEN_SECONDS } from './auth.js';
 import { parseDeviceKey, random, sha256, verifyDeviceSignature } from './crypto.js';
 import { signedPolicy } from './compiler.js';
+import PolicyGroup from '../models/PolicyGroup.js';
+import { setDevicePolicy } from '../helpers/devicePolicy.js';
 
 const NONCE_MS = 60000;
 const fail = (res, status, code, message) => res.status(status).json({ success: false, code, message });
@@ -43,6 +45,41 @@ export const enroll = wrap(async (req, res) => {
   }
   const { envelope } = await signedPolicy(device);
   res.status(201).json({ success: true, data: { deviceId: device.deviceId, recoverySecret: device.recoverySecret, policy: envelope, serverTime: Date.now() } });
+});
+
+/** The tablet a student had before may be replaced, unless it is one that is in use. */
+const inUse = async (student, device) => {
+  if (!student.deviceId || student.deviceId === device.deviceId) return false;
+  const other = await Device.findOne({ deviceId: student.deviceId, isdeleted: false });
+  if (!other || other.releasedAt) return false;
+  // The same tablet, set up once more
+  if (device.serialNumber && other.serialNumber === device.serialNumber) return false;
+  return other.keyThumbprint ? true : other.connected;
+};
+
+/** A tablet without a student: somebody types an enrolment number on it, sees the name and confirms. */
+export const claimStudent = wrap(async (req, res) => {
+  const { device } = req;
+  const { deviceId } = device;
+  const typed = req.body.enrollmentNumber.trim();
+  if (await Student.exists({ deviceId, isdeleted: false })) return fail(res, 409, 'ALREADY_ASSIGNED', 'This tablet has a student already');
+  const student = await Student.findOne({ enrollmentNumber: { $in: [typed, typed.toUpperCase(), typed.toLowerCase()] }, isActive: true, isdeleted: false });
+  if (!student) return fail(res, 404, 'STUDENT_UNKNOWN', 'This enrolment number was not found');
+  if (!student.tabAccessEnabled) return fail(res, 403, 'ACCESS_OFF', 'Tablet access is switched off for this student. Ask the office.');
+  if (await inUse(student, device)) return fail(res, 409, 'OTHER_TABLET', 'This student has another tablet. Ask the office.');
+  const { studentId, name, enrollmentNumber, deviceId: before } = student;
+  if (!req.body.confirm) return res.json({ success: true, data: { name, enrollmentNumber, assigned: false } });
+
+  // Only if nobody was quicker
+  const saved = await Student.updateOne({ studentId, deviceId: before ?? null }, { deviceId, deviceAssignedAt: new Date(), updatedBy: 'tablet' });
+  if (saved.modifiedCount !== 1) return fail(res, 409, 'OTHER_TABLET', 'This student has another tablet. Ask the office.');
+  await Device.updateOne({ deviceId }, { releasedAt: null });
+  const policy = await PolicyGroup.findOne({ isActive: true, isdeleted: false, $or: [{ batches: student.batchId }, { isDefault: true }] }).sort({ isDefault: 1 });
+  if (policy) await wsHandler.pushPolicyToDevice(deviceId, await setDevicePolicy(deviceId, policy.policyId, { studentId, commands: policy.commands, appliedBy: 'tablet', applyStatus: 'PENDING' }));
+  if (before) await logActivity(before, 'STUDENT_UNMAPPED', { studentId, reason: 'new-tablet' }, studentId, 'mobile');
+  await logActivity(deviceId, 'STUDENT_MAPPED', { studentId, policyName: policy?.name ?? null, by: 'tablet' }, studentId, 'mobile');
+  logger.info(`[Device] ${deviceId} assigned to student ${studentId} on the tablet`);
+  res.json({ success: true, data: { name, enrollmentNumber, assigned: true } });
 });
 
 export const nonce = wrap(async (req, res) => {
