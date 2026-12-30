@@ -141,6 +141,8 @@ export const report = wrap(async (req, res) => {
   const { version, status, mode, controls, exam = null, batteryLevel, mdmVersion, androidVersion, serialNumber } = req.body;
   const facts = { batteryLevel, mdmVersion, androidVersion };
   Object.keys(facts).forEach((k) => facts[k] === undefined && delete facts[k]);
+  // The old app had a button for this. A tablet that signs in with its own key has proved which one it is
+  if (!req.device.isVerified) Object.assign(facts, { isVerified: true, verifiedAt: new Date() });
   await Device.updateOne({ deviceId }, { ...facts, lastSeen: new Date(), compliance: { version, status, mode, controls, exam, reportedAt: new Date() } });
   // Tablets that could not read their serial number when they were set up
   if (serialNumber && !req.device.serialNumber) {

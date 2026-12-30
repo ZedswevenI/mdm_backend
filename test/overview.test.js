@@ -36,6 +36,8 @@ test('the rollout page counts new, old and missing tablets for each class', asyn
   await s.db.collection('devices').insertOne({ deviceId: 'gone', deviceName: 'Gone', isdeleted: false, lastSeen: new Date(Date.now() - 9 * DAY), registeredAt: new Date() });
   await s.db.collection('students').updateOne({ studentId: 's4' }, { $set: { deviceId: 'gone' } });
   await s.db.collection('deviceactivitylogs').insertOne(event(fresh.deviceId, 'INSTALL_FAILED', { packageName: 'com.x.app' }));
+  const shown = (await s.post('/api/web/devices/list', {}, operator)).body.data.devices;
+  assert.deepEqual([fresh.deviceId, 'gone'].map((id) => shown.find((d) => d.deviceId === id).isVerified ?? false), [true, false]);
   const { data } = (await s.post(`${V2}/overview`, {}, operator)).body;
   const a = data.classes.find((c) => c.className === 'Class A');
   assert.deepEqual([a.students, a.newApp, a.oldApp, a.none, a.problems, a.online], [3, 1, 1, 1, 1, 2]);
