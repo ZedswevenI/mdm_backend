@@ -3,9 +3,9 @@ import logger from './logger.js';
 
 const DAY_MS = 86400000;
 const BATCH = 5000;
-/** How long the tablets' history is kept. 0 keeps everything. */
+/** How many days the tablets' history is kept. Everything is kept unless the school sets a number: deleting cannot be undone. */
 const keepDays = () => {
-  const days = Number(process.env.HISTORY_DAYS ?? 90);
+  const days = Number(process.env.HISTORY_DAYS || 0);
   return Number.isFinite(days) && days > 0 ? Math.max(days, 7) : 0;
 };
 const hourInIndia = () => new Date(Date.now() + 5.5 * 3600000).getUTCHours();

@@ -110,9 +110,9 @@ test('old history is deleted in steps, new history stays', async () => {
     const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import mongoose from 'mongoose'; await mongoose.connect(process.env.MONGO_URI); const { deleteOldHistory, isNight } = await import('./src/helpers/historyCleanup.js'); console.log('=' + JSON.stringify(${code})); process.exit(0)`], { cwd: new URL('..', import.meta.url), env: { ...s.env, ...env }, encoding: 'utf8' });
     return JSON.parse(r.stdout.match(/^=(.*)$/m)?.[1] ?? JSON.stringify(r.stderr));
   };
-  assert.equal(run('await deleteOldHistory(() => true, 1)', { HISTORY_DAYS: '0' }), 0, '0 keeps everything');
-  assert.equal(run('await deleteOldHistory(() => false)'), 0, 'only at night');
-  assert.equal(run('await deleteOldHistory(() => true, 1)'), 20);
+  for (const HISTORY_DAYS of [undefined, '', '0', 'x']) assert.equal(run('await deleteOldHistory(() => true, 1)', { HISTORY_DAYS }), 0, 'everything is kept unless a number is set');
+  assert.equal(run('await deleteOldHistory(() => false)', { HISTORY_DAYS: '90' }), 0, 'only at night');
+  assert.equal(run('await deleteOldHistory(() => true, 1)', { HISTORY_DAYS: '90' }), 20);
   assert.equal(await log.countDocuments({ deviceId: 'h' }), 10);
   assert.deepEqual(run('[0, 1, 4, 5, 14].map(isNight)'), [false, true, true, false, false]);
 });
