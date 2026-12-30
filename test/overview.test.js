@@ -52,21 +52,6 @@ test('the rollout page counts new, old and missing tablets for each class', asyn
   assert.deepEqual(data.attention.find((x) => x.deviceId === 'gone').problems.map((p) => p.text), ['Offline for 9 days']);
 });
 
-test('the exam page follows each student', async () => {
-  const state = async () => (await s.post(`${V2}/exams/monitor`, { batchId: 'b-A' }, operator)).body.data;
-  const log = s.db.collection('deviceactivitylogs');
-  assert.deepEqual((await state()).rows.map((r) => r.state).sort(), ['no tablet', 'not started', 'old app']);
-  await log.insertMany([event(fresh.deviceId, 'EXAM_STARTED', { title: 'Physics', missing: 'usb' }, 5000), event(fresh.deviceId, 'EXAM_INTERRUPTED', {}, 4000)]);
-  await fresh.report({ mode: 'EXAM' });
-  let row = (await state()).rows.find((r) => r.studentId === 's1');
-  assert.deepEqual([row.state, row.title, row.interruptions, row.missing, row.online], ['writing', 'Physics', 1, 'usb', true]);
-  await fresh.report({ mode: 'CLASSROOM' });
-  assert.equal((await state()).counts.left, 1, 'left without handing in');
-  await log.insertOne(event(fresh.deviceId, 'EXAM_COMPLETED', { by: 'app' }));
-  row = (await state()).rows.find((r) => r.studentId === 's1');
-  assert.deepEqual([row.state, row.endedBy], ['finished', 'app']);
-});
-
 test('violations are counted for each student and app', async () => {
   const log = s.db.collection('deviceactivitylogs');
   await log.insertMany([...Array.from({ length: 3 }, () => event('old-2', 'POLICY_VIOLATION', { packageName: 'com.chat' }, 1000)), event('old-2', 'POLICY_VIOLATION', { packageName: 'com.chat' }, 10 * DAY), event('x', 'POLICY_VIOLATION', { packageName: 'com.chat' }, 1000, 's4')]);
@@ -91,6 +76,12 @@ test('activity without a name belongs to whoever had the tablet then', async () 
   // From now on the name is written down at once
   const connected = await until(() => log.findOne({ deviceId: 'old-2', activityType: 'DEVICE_CONNECTED' }));
   assert.equal(connected.studentId, 's2');
+});
+
+test('a rejected call is accepted from the tablet and listed', async () => {
+  assert.equal((await fresh.call('POST', '/events', { events: [{ type: 'CALL_REJECTED', at: Date.now(), data: { ended: true } }] }, fresh.token)).status, 200);
+  const rows = (await s.post(`${V2}/violations`, { batchId: 'b-A' }, admin)).body.data.rows;
+  assert.deepEqual(rows.filter((r) => r.type === 'CALL_REJECTED').map((r) => [r.studentId, r.count]), [['s1', 1]]);
 });
 
 test('a class can be locked, unlocked and sent a message', async () => {

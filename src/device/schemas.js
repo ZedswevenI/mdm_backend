@@ -31,7 +31,6 @@ export const examSchema = object(
   ['title', 'batches', 'packageName', 'startsAt', 'endsAt']
 );
 const moment = { type: 'string', format: 'date-time' };
-export const monitorSchema = object({ batchId: text(100) }, []);
 export const violationsSchema = object({ batchId: text(100), from: moment, to: moment }, []);
 export const classActionSchema = object({ batchId: text(100), action: { enum: ['LOCK', 'UNLOCK', 'MESSAGE', 'LOCK_SCREEN'] }, message: text(300, 0) }, ['batchId', 'action']);
 export const examIdSchema = object({ examId: text(100) });

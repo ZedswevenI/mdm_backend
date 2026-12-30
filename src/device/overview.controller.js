@@ -10,10 +10,8 @@ import logger from '../helpers/logger.js';
 import { randomUUID } from 'crypto';
 
 const DAY_MS = 86400000;
-const INDIA_MS = 5.5 * 3600000;
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
-const today = () => new Date(Math.floor((Date.now() + INDIA_MS) / DAY_MS) * DAY_MS - INDIA_MS);
 
 /** Students, tablets and classes together, as every page here needs them. */
 const everything = async (batchId) => {
@@ -83,39 +81,6 @@ export const overview = wrap(async (_req, res) => {
     }
   };
   res.json(kept.answer);
-});
-
-/** Who is writing right now, and what happened in today's exams. */
-export const examMonitor = wrap(async (req, res) => {
-  const [{ students, deviceById, className }, events] = await Promise.all([
-    everything(req.body.batchId),
-    DeviceActivityLog.find({ activityType: { $in: ['EXAM_STARTED', 'EXAM_COMPLETED', 'EXAM_INTERRUPTED', 'EXAM_REFUSED'] }, createdAt: { $gte: today() } }).select('deviceId activityType meta createdAt -_id').sort({ createdAt: 1 }).limit(50000).maxTimeMS(20000).lean()
-  ]);
-  const history = new Map();
-  for (const e of events) {
-    const h = history.get(e.deviceId) ?? { interruptions: 0 };
-    if (e.activityType === 'EXAM_STARTED') Object.assign(h, { startedAt: e.createdAt, title: e.meta?.title ?? h.title, missing: e.meta?.missing || null, completedAt: null, interruptions: 0 });
-    if (e.activityType === 'EXAM_COMPLETED') Object.assign(h, { completedAt: e.createdAt, by: e.meta?.by });
-    if (e.activityType === 'EXAM_INTERRUPTED') h.interruptions++;
-    if (e.activityType === 'EXAM_REFUSED') h.refused = true;
-    history.set(e.deviceId, h);
-  }
-  const rows = students.map((s) => {
-    const d = s.deviceId && deviceById.get(s.deviceId);
-    const h = (d && history.get(d.deviceId)) || { interruptions: 0 };
-    const mode = d?.compliance?.mode;
-    let state = 'not started';
-    if (!d) state = 'no tablet';
-    else if (!d.isNew) state = 'old app';
-    else if (h.completedAt) state = 'finished';
-    else if (h.startedAt) state = mode === 'EXAM' ? 'writing' : 'left';
-    else if (mode === 'EXAM') state = 'writing';
-    else if (mode === 'EXAM_READY') state = 'ready';
-    return { studentId: s.studentId, name: s.name, enrollmentNumber: s.enrollmentNumber, className: className.get(s.batchId) ?? '', deviceId: d?.deviceId ?? null, online: d?.online ?? false, battery: d?.batteryLevel ?? null, state, title: h.title ?? null, startedAt: h.startedAt ?? null, completedAt: h.completedAt ?? null, endedBy: h.by ?? null, interruptions: h.interruptions, missing: h.missing ?? null };
-  });
-  const counts = {};
-  for (const r of rows) counts[r.state] = (counts[r.state] ?? 0) + 1;
-  res.json({ success: true, data: { at: new Date(), counts, rows } });
 });
 
 /** Which student tried what, in a period of at most 31 days. */

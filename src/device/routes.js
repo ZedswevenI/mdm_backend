@@ -35,7 +35,6 @@ staffRoutes.post('/exams/create', ...admin, validate(schema.examSchema), staff.c
 staffRoutes.post('/exams/list', validatetoken, staff.listExams);
 staffRoutes.post('/exams/cancel', ...admin, validate(schema.examIdSchema), staff.cancelExam);
 staffRoutes.post('/overview', validatetoken, overview.overview);
-staffRoutes.post('/exams/monitor', validatetoken, validate(schema.monitorSchema), overview.examMonitor);
 staffRoutes.post('/violations', validatetoken, validate(schema.violationsSchema), overview.violations);
 staffRoutes.post('/classes/action', ...admin, validate(schema.classActionSchema), overview.classAction);
 staffRoutes.post('/apps/refresh', ...admin, validate(schema.refreshAppSchema), staff.refreshApp);
