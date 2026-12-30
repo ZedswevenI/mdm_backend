@@ -15,16 +15,19 @@ const APK_PATH = process.env.APK_PATH || path.join(__dirname, '../../apk/z7i-mdm
 
 const getSignatureChecksum = (apkPath) => signerOf(fs.readFileSync(apkPath));
 
+// Do not change a line without scanning the code with a real tablet. A code without ALLOW_OFFLINE and MODE stopped before our app was
+// downloaded (30 December 2026), probably because Android then wants to install Google's own management app first
 const buildPayload = (serverUrl, certChecksum, token) => {
   const payload = {
+    'android.app.extra.PROVISIONING_MODE': 'fully_managed_device',
     'android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME': 'com.z7i.mdm/.admin.MdmDeviceAdminReceiver',
     'android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION': `${serverUrl}/api/mob/enroll/apk`,
     'android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM': certChecksum,
     'android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE': { enrollment_token: token },
     'android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED': true,
+    'android.app.extra.PROVISIONING_SKIP_ENCRYPTION': false,
     'android.app.extra.PROVISIONING_SKIP_EDUCATION_SCREENS': true,
-    // A tablet with a wrong clock cannot download anything
-    'android.app.extra.PROVISIONING_TIME_ZONE': 'Asia/Kolkata'
+    'android.app.extra.PROVISIONING_ALLOW_OFFLINE': true
   };
   if (process.env.WIFI_SSID) {
     payload['android.app.extra.PROVISIONING_WIFI_SSID'] = process.env.WIFI_SSID;
