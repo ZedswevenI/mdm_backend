@@ -120,6 +120,13 @@ const activityLog = async (req, res, next) => {
     // Counting millions of entries takes long. The page must not wait for an exact number
     const count = Object.keys(filter).length ? DeviceActivityLog.countDocuments(filter).maxTimeMS(3000).catch(() => null) : DeviceActivityLog.estimatedDocumentCount();
     const [logs, counted] = await Promise.all([DeviceActivityLog.find(filter).sort({ createdAt: -1 }).skip(skip).limit(Number(limit)), count]);
+    // Older entries do not say who had the tablet. It is the present student only since the day the student got it
+    const owners = await Student.find({ deviceId: { $in: [...new Set(logs.filter((l) => !l.studentId).map((l) => l.deviceId))] }, isdeleted: false }).select('studentId deviceId deviceAssignedAt').lean();
+    const owner = new Map(owners.map((s) => [s.deviceId, s]));
+    for (const l of logs) {
+      const s = !l.studentId && owner.get(l.deviceId);
+      if (s && !(s.deviceAssignedAt > l.createdAt)) l.studentId = s.studentId;
+    }
     const total = counted ?? skip + logs.length + (logs.length === Number(limit) ? 1 : 0);
 
     return res.status(constants.HTTP.OK).json({

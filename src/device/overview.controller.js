@@ -123,17 +123,22 @@ export const violations = wrap(async (req, res) => {
   const to = req.body.to ? new Date(req.body.to) : new Date();
   const from = req.body.from ? new Date(req.body.from) : new Date(to.getTime() - 7 * DAY_MS);
   if (!(to > from) || to - from > 32 * DAY_MS) return fail(res, 422, 'Choose a period of at most 31 days');
-  const [groups, students, apps, batches] = await Promise.all([
+  const students = await Student.find({ isdeleted: false }).select('studentId name enrollmentNumber batchId deviceId deviceAssignedAt -_id').lean();
+  // Got the tablet during the period: what happened on it before that was somebody else
+  const later = students.filter((s) => s.deviceId && s.deviceAssignedAt > from && s.deviceAssignedAt < to);
+  const count = (match) =>
     DeviceActivityLog.aggregate(
       [
-        { $match: { activityType: { $in: constants.VIOLATIONS }, createdAt: { $gte: from, $lte: to } } },
+        { $match: { activityType: { $in: constants.VIOLATIONS }, ...match } },
         { $group: { _id: { d: '$deviceId', s: '$studentId', t: '$activityType', p: '$meta.packageName' }, count: { $sum: 1 }, last: { $max: '$createdAt' } } },
         { $sort: { count: -1 } },
         { $limit: 20000 }
       ],
       { maxTimeMS: 60000, allowDiskUse: true }
-    ),
-    Student.find({ isdeleted: false }).select('studentId name enrollmentNumber batchId deviceId -_id').lean(),
+    );
+  const [all, sinceTheirs, apps, batches] = await Promise.all([
+    count({ createdAt: { $gte: from, $lte: to } }),
+    later.length ? count({ studentId: null, $or: later.map((s) => ({ deviceId: s.deviceId, createdAt: { $gte: s.deviceAssignedAt, $lte: to } })) }) : [],
     WhitelistedApp.find({ isdeleted: false }).select('packageName appName -_id').lean(),
     Batch.find({ isdeleted: false }).select('batchId batchName -_id').lean()
   ]);
@@ -141,9 +146,10 @@ export const violations = wrap(async (req, res) => {
   const appName = new Map(apps.map((a) => [a.packageName, a.appName]));
   const className = new Map(batches.map((b) => [b.batchId, b.batchName]));
   const merged = new Map();
-  for (const { _id, count, last } of groups) {
-    // Old tablets do not write down who had them; then it is whoever has the tablet now
-    const s = byId.get(_id.s) ?? byDevice.get(_id.d);
+  // Older entries do not say who had the tablet. It is the present student since the day the student got it
+  const settled = all.filter(({ _id }) => _id.s || !(byDevice.get(_id.d)?.deviceAssignedAt > from));
+  for (const { _id, count, last } of [...settled, ...sinceTheirs]) {
+    const s = _id.s ? byId.get(_id.s) : byDevice.get(_id.d);
     if (!s || (req.body.batchId && s.batchId !== req.body.batchId)) continue;
     const key = `${s.studentId}|${_id.t}|${_id.p ?? ''}`;
     const row = merged.get(key) ?? { studentId: s.studentId, name: s.name, enrollmentNumber: s.enrollmentNumber, className: className.get(s.batchId) ?? '', type: _id.t, app: appName.get(_id.p) ?? _id.p ?? '', count: 0, last };

@@ -79,6 +79,20 @@ test('violations are counted for each student and app', async () => {
   assert.equal((await s.post(`${V2}/violations`, { from: new Date(Date.now() - 90 * DAY).toISOString() }, admin)).status, 422);
 });
 
+test('activity without a name belongs to whoever had the tablet then', async () => {
+  const log = s.db.collection('deviceactivitylogs');
+  await s.db.collection('devices').insertOne({ deviceId: 'swap', deviceName: 'Swap', isdeleted: false, lastSeen: new Date() });
+  await s.db.collection('students').insertOne({ studentId: 'new-owner', enrollmentNumber: '77', name: 'New Owner', batchId: 'b-S', deviceId: 'swap', deviceAssignedAt: new Date(Date.now() - 2 * DAY), isActive: true, isdeleted: false });
+  await log.insertMany([event('swap', 'POLICY_VIOLATION', { packageName: 'com.chat' }, 3 * DAY), event('swap', 'POLICY_VIOLATION', { packageName: 'com.chat' }, DAY), event('swap', 'POLICY_VIOLATION', { packageName: 'com.chat' }, 1000)]);
+  const list = (await s.post('/api/web/devices/activity-log', { deviceId: 'swap' }, operator)).body.data.logs;
+  assert.deepEqual(list.map((l) => l.studentId), ['new-owner', 'new-owner', null]);
+  const rows = (await s.post(`${V2}/violations`, { batchId: 'b-S' }, admin)).body.data.rows;
+  assert.deepEqual(rows.map((r) => [r.name, r.count]), [['New Owner', 2]], 'not blamed for the student before');
+  // From now on the name is written down at once
+  const connected = await until(() => log.findOne({ deviceId: 'old-2', activityType: 'DEVICE_CONNECTED' }));
+  assert.equal(connected.studentId, 's2');
+});
+
 test('a class can be locked, unlocked and sent a message', async () => {
   const act = (body, who = admin) => s.post(`${V2}/classes/action`, { batchId: 'b-A', ...body }, who);
   assert.equal((await act({ action: 'LOCK' }, operator)).status, 403);
