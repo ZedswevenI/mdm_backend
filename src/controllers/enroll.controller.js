@@ -17,15 +17,14 @@ const getSignatureChecksum = (apkPath) => signerOf(fs.readFileSync(apkPath));
 
 const buildPayload = (serverUrl, certChecksum, token) => {
   const payload = {
-    'android.app.extra.PROVISIONING_MODE': 'fully_managed_device',
     'android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME': 'com.z7i.mdm/.admin.MdmDeviceAdminReceiver',
     'android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION': `${serverUrl}/api/mob/enroll/apk`,
     'android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM': certChecksum,
     'android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE': { enrollment_token: token },
     'android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED': true,
-    'android.app.extra.PROVISIONING_SKIP_ENCRYPTION': false,
     'android.app.extra.PROVISIONING_SKIP_EDUCATION_SCREENS': true,
-    'android.app.extra.PROVISIONING_ALLOW_OFFLINE': true
+    // A tablet with a wrong clock cannot download anything
+    'android.app.extra.PROVISIONING_TIME_ZONE': 'Asia/Kolkata'
   };
   if (process.env.WIFI_SSID) {
     payload['android.app.extra.PROVISIONING_WIFI_SSID'] = process.env.WIFI_SSID;
