@@ -36,7 +36,12 @@ test('the rollout page counts new, old and missing tablets for each class', asyn
   await s.db.collection('devices').insertOne({ deviceId: 'gone', deviceName: 'Gone', isdeleted: false, lastSeen: new Date(Date.now() - 9 * DAY), registeredAt: new Date() });
   await s.db.collection('students').updateOne({ studentId: 's4' }, { $set: { deviceId: 'gone' } });
   await s.db.collection('deviceactivitylogs').insertOne(event(fresh.deviceId, 'INSTALL_FAILED', { packageName: 'com.x.app' }));
+  // Left over from a tablet that was set up again: known, but not counted
+  await s.db.collection('devices').insertOne({ deviceId: 'left-over', deviceName: 'Old entry', isdeleted: false, lastSeen: new Date(Date.now() - 30 * DAY), registeredAt: new Date(), publicKey: 'k' });
+  assert.deepEqual((await fresh.policy()).content.student, { name: 'Student 1', enrollmentNumber: '1001', batch: 'Class A' }, 'what the lock screen shows');
   const shown = (await s.post('/api/web/devices/list', {}, operator)).body.data.devices;
+  assert.deepEqual([fresh.deviceId, 'left-over'].map((id) => shown.find((d) => d.deviceId === id).student?.name ?? null), ['Student 1', null]);
+  assert.ok(shown.every((d) => !('publicKey' in d) && !('compliance' in d)), 'only what the page shows');
   assert.deepEqual([fresh.deviceId, 'gone'].map((id) => shown.find((d) => d.deviceId === id).isVerified ?? false), [true, false]);
   const { data } = (await s.post(`${V2}/overview`, {}, operator)).body;
   const a = data.classes.find((c) => c.className === 'Class A');
@@ -67,6 +72,8 @@ test('violations are counted for each student and app', async () => {
   await log.insertMany([...Array.from({ length: 3 }, () => event('old-2', 'POLICY_VIOLATION', { packageName: 'com.chat' }, 1000)), event('old-2', 'POLICY_VIOLATION', { packageName: 'com.chat' }, 10 * DAY), event('x', 'POLICY_VIOLATION', { packageName: 'com.chat' }, 1000, 's4')]);
   const ask = async (body) => (await s.post(`${V2}/violations`, body, admin)).body;
   assert.deepEqual((await ask({})).data.rows.map((r) => [r.studentId, r.app, r.count]), [['s2', 'com.chat', 3], ['s4', 'com.chat', 1]]);
+  const stats = (await s.post('/api/web/analytics/system', {}, admin)).body.data;
+  assert.deepEqual([stats.activity.securityEvents, stats.devices.total], [4, 3], 'the dashboard shows the same, without old entries');
   assert.equal((await ask({ batchId: 'b-B' })).data.total, 1);
   assert.equal((await ask({ from: new Date(Date.now() - 20 * DAY).toISOString() })).data.rows[0].count, 4);
   assert.equal((await s.post(`${V2}/violations`, { from: new Date(Date.now() - 90 * DAY).toISOString() }, admin)).status, 422);

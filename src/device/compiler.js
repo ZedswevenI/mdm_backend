@@ -1,4 +1,5 @@
 import AppRefresh from '../models/AppRefresh.js';
+import Batch from '../models/Batch.js';
 import Device from '../models/Device.js';
 import Exam from '../models/Exam.js';
 import Student from '../models/Student.js';
@@ -37,6 +38,7 @@ export const classroomFrom = (commands) => {
 
 const compile = async (device) => {
   const [student, policy] = await Promise.all([Student.findOne({ deviceId: device.deviceId, isdeleted: false }).lean(), currentDevicePolicy(device.deviceId)]);
+  const batch = student?.batchId ? await Batch.findOne({ batchId: student.batchId, isdeleted: false }).select('batchName').lean() : null;
   const now = Date.now();
   const exams = student
     ? await Exam.find({ batches: student.batchId, status: 'scheduled', endsAt: { $gt: new Date(now) }, startsAt: { $lt: new Date(now + EXAM_HORIZON_MS) } }).sort({ startsAt: 1 }).limit(20).lean()
@@ -50,7 +52,7 @@ const compile = async (device) => {
     { $sort: { _id: 1 } }
   ]);
   return {
-    student: student ? { name: student.name, enrollmentNumber: student.enrollmentNumber } : null,
+    student: student ? { name: student.name, enrollmentNumber: student.enrollmentNumber, batch: batch?.batchName ?? '' } : null,
     lock: { locked: device.lockStatus === 'HARD_LOCK', message: device.lockStatus === 'HARD_LOCK' ? device.lockReason || '' : '' },
     classroom,
     exams: exams.map((e) => ({

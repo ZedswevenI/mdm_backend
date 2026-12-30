@@ -4,6 +4,7 @@ import Batch from '../models/Batch.js';
 import WhitelistedApp from '../models/whitelistedapp.model.js';
 import DeviceActivityLog from '../models/DeviceAcitivity.model.js';
 import wsHandler from '../helpers/wsHandler.js';
+import constants from '../helpers/constants.js';
 import { ACCESS_LOCK, hardLock, unlock } from '../helpers/deviceLock.js';
 import logger from '../helpers/logger.js';
 import { randomUUID } from 'crypto';
@@ -43,13 +44,15 @@ let kept = { at: 0 };
 /** How far the change to the new app is, for each class, and which tablets need attention. */
 export const overview = wrap(async (_req, res) => {
   if (Date.now() - kept.at < 15000) return res.json(kept.answer);
-  const [{ students, devices, deviceById, className }, installs] = await Promise.all([
+  const [{ students, devices: known, deviceById, className }, installs] = await Promise.all([
     everything(),
     DeviceActivityLog.aggregate([{ $match: { activityType: 'INSTALL_FAILED', createdAt: { $gt: new Date(Date.now() - DAY_MS) } } }, { $group: { _id: { d: '$deviceId', p: '$meta.packageName' } } }, { $limit: 5000 }], { maxTimeMS: 20000 })
   ]);
   const failedInstalls = new Map();
   for (const { _id } of installs) failedInstalls.set(_id.d, (failedInstalls.get(_id.d) ?? new Set()).add(_id.p ?? 'unknown'));
   const owner = new Map(students.filter((s) => s.deviceId).map((s) => [s.deviceId, s]));
+  // Without a student and offline: mostly old entries of tablets that were set up again
+  const devices = known.filter((d) => d.online || owner.has(d.deviceId));
   const attention = [];
   for (const d of devices) {
     const student = owner.get(d.deviceId);
@@ -123,7 +126,7 @@ export const violations = wrap(async (req, res) => {
   const [groups, students, apps, batches] = await Promise.all([
     DeviceActivityLog.aggregate(
       [
-        { $match: { activityType: { $in: ['POLICY_VIOLATION', 'APP_BLOCKED', 'UNKNOWN_APP_INSTALL_ATTEMPT', 'MDM_TAMPER_ATTEMPT', 'RECOVERY_CODE_REFUSED', 'STUDENT_PIN_BLOCKED'] }, createdAt: { $gte: from, $lte: to } } },
+        { $match: { activityType: { $in: constants.VIOLATIONS }, createdAt: { $gte: from, $lte: to } } },
         { $group: { _id: { d: '$deviceId', s: '$studentId', t: '$activityType', p: '$meta.packageName' }, count: { $sum: 1 }, last: { $max: '$createdAt' } } },
         { $sort: { count: -1 } },
         { $limit: 20000 }

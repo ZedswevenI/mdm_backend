@@ -99,6 +99,8 @@ const constants = {
   })),
   // Settings an older dashboard does not show, so saving there must not drop them
   KEEP_ON_EDIT: ['BLOCK_SCREEN_CAPTURE', 'ALLOW_SCREEN_CAPTURE', 'BLOCK_CAMERA', 'ALLOW_CAMERA', 'BLOCK_BLUETOOTH', 'ALLOW_BLUETOOTH', 'ENABLE_STUDENT_PIN', 'DISABLE_STUDENT_PIN'],
+  // What the page "Violations" lists and the dashboard counts
+  VIOLATIONS: ['POLICY_VIOLATION', 'APP_BLOCKED', 'UNKNOWN_APP_INSTALL_ATTEMPT', 'MDM_TAMPER_ATTEMPT', 'ADMIN_RIGHTS_REVOKE_ATTEMPT', 'RECOVERY_CODE_REFUSED', 'STUDENT_PIN_BLOCKED'],
   // What tablets with an identity accept as a command, and for how many minutes. The rest is policy
   SIGNED_COMMANDS: { LOCK_SCREEN: 5, REBOOT: 5, GET_DEVICE_INFO: 60, GET_LOCATION: 60, REQUEST_SCREENSHOT: 1, CLEAR_APP_DATA: 60, RESET_STUDENT_PIN: 60, END_EXAM: 60, MESSAGE: 120, REMOVE_MDM: 1440, FACTORY_RESET: 1440 },
   // Found in older policies. DISABLE_WIFI can cut a tablet off for good; the tablet ignores the others

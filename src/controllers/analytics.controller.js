@@ -8,6 +8,11 @@ import DeviceActivityLog from '../models/DeviceAcitivity.model.js';
 import wsHandler from '../helpers/wsHandler.js';
 import constants from '../helpers/constants.js';
 
+const INDIA_MS = 5.5 * 3600000;
+const DAY_MS = 86400000;
+/** Midnight in India, some days ago. The server's own clock may run in another time zone. */
+const indianMidnight = (daysAgo = 0) => new Date(Math.floor((Date.now() + INDIA_MS) / DAY_MS) * DAY_MS - INDIA_MS - daysAgo * DAY_MS);
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const buildDateFilter = (from, to) => {
   const filter = {};
@@ -104,7 +109,6 @@ const deviceAnalytics = async (req, res, next) => {
 // ── POST /api/web/analytics/system ───────────────────────────────────────────
 // The history has millions of entries. Without a period only the last week is counted, and everybody who opens the dashboard within a
 // minute gets the same answer
-const WEEK_MS = 7 * 86400000;
 const KEEP_MS = 60000;
 const kept = new Map();
 
@@ -114,19 +118,20 @@ const systemAnalytics = async (req, res, next) => {
     const key = `${from ?? ''}|${to ?? ''}`;
     for (const [k, v] of kept) if (Date.now() - v.at > KEEP_MS) kept.delete(k);
     if (kept.has(key)) return res.status(constants.HTTP.OK).json(kept.get(key).answer);
-    const dateFilter = from || to ? buildDateFilter(from, to) : { createdAt: { $gte: new Date(Date.now() - WEEK_MS) } };
+    const dateFilter = from || to ? buildDateFilter(from, to) : { createdAt: { $gte: indianMidnight(6) } };
     const connectedIds = wsHandler.getConnectedDevices();
 
     // Device stats
-    const totalDevices = await Device.countDocuments({ isdeleted: false });
+    // Tablets that a student has or that are online. The rest are mostly old entries of tablets that were set up again
+    const owned = await Student.distinct('deviceId', { deviceId: { $ne: null }, isdeleted: false });
+    const inUse = { isdeleted: false, deviceId: { $in: [...new Set([...owned, ...connectedIds])] } };
+    const allDeviceIds = await Device.distinct('deviceId', inUse);
+    const totalDevices = allDeviceIds.length;
     const onlineDevices = connectedIds.length;
     const offlineDevices = totalDevices - onlineDevices;
 
     // Locked devices
-    const lockedDevices = await Device.countDocuments({
-      lockStatus: { $in: ['SOFT_LOCK', 'HARD_LOCK'] },
-      isdeleted: false
-    });
+    const lockedDevices = await Device.countDocuments({ ...inUse, lockStatus: { $in: ['SOFT_LOCK', 'HARD_LOCK'] } });
 
     // Student stats
     const totalStudents = await Student.countDocuments({ isdeleted: false });
@@ -136,8 +141,8 @@ const systemAnalytics = async (req, res, next) => {
 
     // Policy stats
     const totalPolicies = await PolicyGroup.countDocuments({ isdeleted: false });
-    const appliedPolicies = await DevicePolicy.countDocuments({ applyStatus: 'APPLIED', isdeleted: false });
-    const pendingPolicies = await DevicePolicy.countDocuments({ applyStatus: 'PENDING', isdeleted: false });
+    const appliedPolicies = await DevicePolicy.countDocuments({ applyStatus: 'APPLIED', isdeleted: false, deviceId: { $in: allDeviceIds } });
+    const pendingPolicies = await DevicePolicy.countDocuments({ applyStatus: 'PENDING', isdeleted: false, deviceId: { $in: allDeviceIds } });
 
     // Command stats in date range
     const commandStats = await CommandLog.aggregate([{ $match: { ...dateFilter } }, { $group: { _id: '$status', count: { $sum: 1 } } }]);
@@ -153,23 +158,18 @@ const systemAnalytics = async (req, res, next) => {
 
     // Security events count
     const securityEventCount = await DeviceActivityLog.countDocuments({
-      activityType: {
-        $in: ['MDM_TAMPER_ATTEMPT', 'ADMIN_RIGHTS_REVOKE_ATTEMPT', 'POLICY_VIOLATION', 'USB_CONNECT_ATTEMPT', 'UNKNOWN_WIFI_ATTEMPT', 'GEOFENCE_EXIT']
-      },
+      activityType: { $in: constants.VIOLATIONS },
       ...dateFilter
     });
 
     // Devices never connected (no activity log at all)
-    const allDeviceIds = (await Device.find({ isdeleted: false }).select('deviceId')).map((d) => d.deviceId);
-    const activeDeviceIds = await DeviceActivityLog.distinct('deviceId');
-    const neverConnected = allDeviceIds.filter((id) => !activeDeviceIds.includes(id));
+    const activeDeviceIds = new Set(await DeviceActivityLog.distinct('deviceId', { deviceId: { $in: allDeviceIds } }));
+    const neverConnected = allDeviceIds.filter((id) => !activeDeviceIds.has(id));
 
     // Connections today
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
     const connectionsToday = await DeviceActivityLog.countDocuments({
       activityType: 'DEVICE_CONNECTED',
-      createdAt: { $gte: todayStart }
+      createdAt: { $gte: indianMidnight() }
     });
 
     const answer = {

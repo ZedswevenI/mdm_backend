@@ -134,7 +134,9 @@ test('a failed screenshot is reported at once', async () => {
 });
 
 test('locked tablets are counted, and activity can be listed for all tablets', async () => {
-  await s.db.collection('devices').insertOne({ deviceId: 't-lk', isdeleted: false, lockStatus: 'HARD_LOCK' });
+  // The second one is an old entry: nobody has it, and it is offline
+  await s.db.collection('devices').insertMany(['t-lk', 't-left'].map((deviceId) => ({ deviceId, isdeleted: false, lockStatus: 'HARD_LOCK' })));
+  await s.db.collection('students').insertOne({ studentId: 's-lk', enrollmentNumber: 'E-lk', name: 'Locked', batchId: 'b-x', deviceId: 't-lk', isActive: true, isdeleted: false });
   assert.equal((await s.post('/api/web/analytics/system', {}, admin)).body.data.devices.locked, 1);
   assert.ok((await s.post('/api/web/devices/activity-log', { limit: 10, page: 1 }, admin)).body.data.logs.length > 0);
 });

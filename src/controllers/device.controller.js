@@ -10,10 +10,15 @@ import logger from '../helpers/logger.js';
 
 const listDevices = async (req, res, next) => {
   try {
-    const devices = await Device.find({ isdeleted: false }).sort({ lastSeen: -1 });
+    const [devices, students] = await Promise.all([
+      Device.find({ isdeleted: false }).select('-publicKey -compliance -policyHash -policyVersion -commandSeq').sort({ lastSeen: -1 }),
+      Student.find({ isdeleted: false, deviceId: { $ne: null } }).select('studentId name enrollmentNumber tabAccessEnabled deviceId -_id').lean()
+    ]);
+    const owner = new Map(students.map(({ deviceId, ...s }) => [deviceId, s]));
     const connectedIds = wsHandler.getConnectedDevices();
     const result = devices.map((d) => ({
       ...d.toObject(),
+      student: owner.get(d.deviceId) ?? null,
       connected: connectedIds.includes(d.deviceId)
     }));
     return res.status(constants.HTTP.OK).json({
@@ -112,8 +117,10 @@ const activityLog = async (req, res, next) => {
     }
 
     const skip = (Number(page) - 1) * Number(limit);
-    const total = await DeviceActivityLog.countDocuments(filter);
-    const logs = await DeviceActivityLog.find(filter).sort({ createdAt: -1 }).skip(skip).limit(Number(limit));
+    // Counting millions of entries takes long. The page must not wait for an exact number
+    const count = Object.keys(filter).length ? DeviceActivityLog.countDocuments(filter).maxTimeMS(3000).catch(() => null) : DeviceActivityLog.estimatedDocumentCount();
+    const [logs, counted] = await Promise.all([DeviceActivityLog.find(filter).sort({ createdAt: -1 }).skip(skip).limit(Number(limit)), count]);
+    const total = counted ?? skip + logs.length + (logs.length === Number(limit) ? 1 : 0);
 
     return res.status(constants.HTTP.OK).json({
       success: true,
