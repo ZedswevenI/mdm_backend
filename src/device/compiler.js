@@ -24,7 +24,8 @@ export const classroomFrom = (commands) => {
   return {
     kiosk: on('ENABLE_MDM_LAUNCHER', 'DISABLE_MDM_LAUNCHER', true),
     packages: names(allowlist?.apps ?? allowlist?.packages),
-    blockCapture: on('BLOCK_SCREEN_CAPTURE', 'ALLOW_SCREEN_CAPTURE', false),
+    // Never for students, whatever an older policy says
+    blockCapture: true,
     blockCamera: on('BLOCK_CAMERA', 'ALLOW_CAMERA', false),
     blockBluetooth: on('BLOCK_BLUETOOTH', 'ALLOW_BLUETOOTH', false),
     blockVolume: on('DISABLE_VOLUME_BUTTONS', 'ENABLE_VOLUME_BUTTONS', false),

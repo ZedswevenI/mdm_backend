@@ -82,6 +82,7 @@ test('a rejected call is accepted from the tablet and listed', async () => {
   assert.equal((await fresh.call('POST', '/events', { events: [{ type: 'CALL_REJECTED', at: Date.now(), data: { ended: true } }] }, fresh.token)).status, 200);
   const rows = (await s.post(`${V2}/violations`, { batchId: 'b-A' }, admin)).body.data.rows;
   assert.deepEqual(rows.filter((r) => r.type === 'CALL_REJECTED').map((r) => [r.studentId, r.count]), [['s1', 1]]);
+  assert.equal((await fresh.policy()).content.classroom.blockCapture, true, 'screenshots are never allowed');
 });
 
 test('a class can be locked, unlocked and sent a message', async () => {
