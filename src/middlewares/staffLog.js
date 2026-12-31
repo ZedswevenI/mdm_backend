@@ -18,6 +18,7 @@ export const ACTIONS = {
   '/students/assign-device': 'TABLET_ASSIGNED',
   '/students/unassign-device': 'TABLET_TAKEN_BACK',
   '/students/toggle-access': 'TABLET_ACCESS_CHANGED',
+  '/students/remap-batch': 'STUDENT_BATCH_REMAPPED',
   '/policy/create': 'POLICY_CREATED',
   '/policy/update': 'POLICY_CHANGED',
   '/policy/assign-batch': 'POLICY_ASSIGNED',

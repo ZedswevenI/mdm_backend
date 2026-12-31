@@ -354,11 +354,113 @@ const unassignDevice = async (req, res, next) => {
   }
 };
 
+const remapBatch = async (req, res, next) => {
+  try {
+    const { studentId, batchId } = req.body;
+    const student = await Student.findOne({ studentId, isdeleted: false });
+    if (!student) {
+      return res.status(constants.HTTP.NOT_FOUND).json({
+        success: false,
+        message: 'Student not found'
+      });
+    }
+    const targetBatch = await Batch.findOne({ batchId, isdeleted: false });
+    if (!targetBatch) {
+      return res.status(constants.HTTP.NOT_FOUND).json({
+        success: false,
+        message: 'Target batch not found'
+      });
+    }
+    if (!targetBatch.isActive) {
+      return res.status(constants.HTTP.BAD_REQUEST).json({
+        success: false,
+        message: 'Cannot remap student to an inactive batch'
+      });
+    }
+    if (student.batchId === batchId) {
+      return res.status(constants.HTTP.BAD_REQUEST).json({
+        success: false,
+        message: 'Student is already in this batch'
+      });
+    }
+    const previousBatchId = student.batchId;
+    // A student has a single batchId, so updating it moves them out of the previous batch atomically.
+    student.batchId = batchId;
+    student.updatedBy = req.user.userId;
+    await student.save();
+
+    let policyPushed = false;
+    let appliedPolicyName = null;
+    let appliedPolicy = null;
+    let configSent = false;
+
+    if (student.deviceId && (await Device.exists({ deviceId: student.deviceId, isdeleted: false }))) {
+      appliedPolicy = await PolicyGroup.findOne({
+        isActive: true,
+        isdeleted: false,
+        $or: [{ batches: { $in: [batchId] } }, { isDefault: true }]
+      }).sort({ isDefault: 1 });
+
+      if (appliedPolicy) {
+        const saved = await setDevicePolicy(student.deviceId, appliedPolicy.policyId, {
+          studentId: student.studentId,
+          commands: appliedPolicy.commands,
+          appliedBy: req.user.userId,
+          applyStatus: 'PENDING'
+        });
+        policyPushed = await wsHandler.pushPolicyToDevice(student.deviceId, saved);
+        appliedPolicyName = appliedPolicy.name;
+      } else {
+        await DevicePolicy.updateMany({ deviceId: student.deviceId, isdeleted: false }, { isdeleted: true });
+      }
+
+      const configCommand = {
+        commandId: uuidv4(),
+        type: 'SET_APP_CONFIG',
+        payload: {
+          config: {
+            student_name: student.name,
+            student_id: student.enrollmentNumber,
+            batch_id: batchId
+          }
+        }
+      };
+      configSent = await wsHandler.sendOrQueue(student.deviceId, configCommand);
+      await logActivity(student.deviceId, 'STUDENT_BATCH_REMAPPED', { studentId, previousBatchId, newBatchId: batchId, policyName: appliedPolicyName }, studentId, 'system');
+    }
+
+    logger.info(`[Student] Remapped student ${studentId} from batch ${previousBatchId} to ${batchId}`);
+    return res.status(constants.HTTP.OK).json({
+      success: true,
+      message: `Student remapped to ${targetBatch.batchName}`,
+      data: {
+        studentId,
+        previousBatchId,
+        batchId,
+        batchName: targetBatch.batchName,
+        policy: appliedPolicy
+          ? {
+              policyId: appliedPolicy.policyId,
+              name: appliedPolicy.name,
+              isDefault: appliedPolicy.isDefault || false,
+              commandCount: appliedPolicy.commands.length,
+              status: policyPushed ? 'PUSHED' : 'PENDING'
+            }
+          : null,
+        configPushed: configSent
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
 export default {
   syncStudents,
   listStudents,
   viewStudent,
   assignDevice,
   toggleTabAccess,
-  unassignDevice
+  unassignDevice,
+  remapBatch
 };

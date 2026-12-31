@@ -57,3 +57,13 @@ export const unassignDeviceSchema = {
     studentId: { type: 'string', minLength: 1 }
   }
 };
+
+export const remapBatchSchema = {
+  type: 'object',
+  required: ['studentId', 'batchId'],
+  additionalProperties: false,
+  properties: {
+    studentId: { type: 'string', minLength: 1 },
+    batchId: { type: 'string', minLength: 1 }
+  }
+};
